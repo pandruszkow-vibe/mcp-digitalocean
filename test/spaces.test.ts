@@ -143,3 +143,48 @@ describe("Spaces: reads are unrestricted, changes are gated", () => {
     assert.ok(!text(await t.call("get_mutation_policy", {})).includes(KEY));
   });
 });
+
+describe("Spaces: presign_upload", () => {
+  const args = { bucket: "mcp-scratch", key: "uploads/report 1.pdf", content_length: 2048, content_type: "application/pdf" };
+  test("a signed PUT URL for exactly this key, private, this type and length, expiring; nothing is sent", async () => {
+    t = setup(router, SP);
+    const r = JSON.parse(text(await t.call("presign_upload", args)));
+    assert.equal(t.calls.length, 0);
+    const u = new URL(r.url);
+    assert.equal(u.origin + u.pathname, "https://ams3.digitaloceanspaces.com/mcp-scratch/uploads/report%201.pdf");
+    const q = u.searchParams;
+    assert.equal(q.get("X-Amz-Algorithm"), "AWS4-HMAC-SHA256");
+    assert.match(q.get("X-Amz-Credential")!, new RegExp(`^${KEY}/\\d{8}/ams3/s3/aws4_request$`));
+    assert.equal(q.get("X-Amz-Expires"), "900");
+    assert.equal(q.get("X-Amz-SignedHeaders"), "content-length;content-type;host;x-amz-acl");
+    assert.match(q.get("X-Amz-Signature")!, /^[0-9a-f]{64}$/);
+    assert.ok(!r.url.includes(SECRET));
+    assert.deepEqual(r.headers, { "Content-Type": "application/pdf", "Content-Length": "2048", "x-amz-acl": "private" });
+    assert.equal(r.method, "PUT");
+    assert.ok(Math.abs(Date.parse(r.expires_at) - Date.now() - 900_000) < 5_000);
+    // Re-signing the same request at the URL's own timestamp gives the same signature.
+    const again = await new AwsV4Signer({
+      method: "PUT",
+      url: `https://ams3.digitaloceanspaces.com/mcp-scratch/uploads/report%201.pdf?X-Amz-Expires=900`,
+      headers: { "content-type": "application/pdf", "content-length": "2048", "x-amz-acl": "private" },
+      accessKeyId: KEY, secretAccessKey: SECRET, service: "s3", region: "ams3", signQuery: true, allHeaders: true, datetime: q.get("X-Amz-Date")!,
+    }).sign();
+    assert.equal(again.url.searchParams.get("X-Amz-Signature"), q.get("X-Amz-Signature"));
+  });
+  test("same rules as put_object: permitted bucket, valid key, at most 1 MiB; plus an expiry limit", async () => {
+    t = setup(router, SP);
+    assert.match(text(await t.call("presign_upload", { ...args, bucket: "prod-backups" })), /bucket prod-backups is not permitted/);
+    assert.equal((await t.call("presign_upload", { ...args, bucket: "team-data", expires_in: 3600 })).isError, undefined);
+    for (const bad of [{ key: "a/../b" }, { content_length: 1024 * 1024 + 1 }, { content_length: 0 }, { expires_in: 30 }, { expires_in: 7200 }, { content_type: "text/html\r\nX: 1" }]) {
+      assert.match(text(await t.call("presign_upload", { ...args, ...bad })), /Invalid arguments/, JSON.stringify(bad));
+    }
+    assert.equal(t.calls.length, 0);
+  });
+  test("hidden in read-only mode, and refused without Spaces keys", async () => {
+    t = setup(router, { ...SP, DO_MCP_READ_ONLY: "true" });
+    assert.match(text(await t.call("presign_upload", args)), /not available in read-only mode/);
+    t.restore();
+    t = setup(router, { DO_MCP_MUTATION_NAME_PREFIXES: "mcp-" });
+    assert.match(text(await t.call("presign_upload", args)), /Spaces isn't configured/);
+  });
+});

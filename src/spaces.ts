@@ -109,6 +109,22 @@ export class SpacesApi {
     return { bucket, key, size: Buffer.byteLength(content), etag: response.headers.get("etag") };
   }
 
+  /**
+   * A presigned PUT URL. The ACL, content type and exact length are signed, so an upload with any other value for
+   * them is refused by Spaces: whoever holds the URL can only write this key, privately, this many bytes, until expiry.
+   */
+  async presignPut(region: string, bucket: string, key: string, contentType: string, contentLength: number, expiresIn: number) {
+    const headers = { "content-type": contentType, "content-length": String(contentLength), "x-amz-acl": "private" };
+    const target = url(region, bucket, key, { "X-Amz-Expires": expiresIn });
+    const signed = await new AwsV4Signer({ method: "PUT", url: target, headers, accessKeyId: this.accessKeyId, secretAccessKey: this.secretAccessKey, service: "s3", region, signQuery: true, allHeaders: true }).sign();
+    return {
+      url: signed.url.toString(),
+      method: "PUT",
+      headers: { "Content-Type": contentType, "Content-Length": String(contentLength), "x-amz-acl": "private" },
+      expires_at: new Date(Date.now() + expiresIn * 1000).toISOString(),
+    };
+  }
+
   async deleteObject(region: string, bucket: string, key: string) {
     await this.send("DELETE", region, url(region, bucket, key));
     return { deleted: true, bucket, key };

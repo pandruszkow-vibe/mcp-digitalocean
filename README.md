@@ -54,7 +54,7 @@ It's `npm exec` and not `npx` on purpose. On npm 9 and 10.0 (Debian packages 9.2
 Or leave `DO_MCP_API_TOKEN` out of the config and export it in the shell that starts your MCP client.
 
 ## Read-only mode
-Read/write is the default. Pass `--read-only` and the server lists only the 28 read tools. The 30 that change something aren't just hidden: calling one anyway is refused before any request is made. Neither `DO_MCP_MUTATION_TAGS` nor `DO_MCP_MUTATION_NAME_PREFIXES` is needed in this mode.
+Read/write is the default. Pass `--read-only` and the server lists only the 28 read tools. The 31 that change something aren't just hidden: calling one anyway is refused before any request is made. Neither `DO_MCP_MUTATION_TAGS` nor `DO_MCP_MUTATION_NAME_PREFIXES` is needed in this mode.
 
 ```json
 "args": ["exec", "-y", "--", "git+https://github.com/pandruszkow/mcp-digitalocean.git", "--read-only"]
@@ -76,7 +76,7 @@ GitHub's remote server does this with an `X-MCP-Readonly` request header. A head
 | SSH keys | yes | none |
 | Reserved IPs | yes | none |
 | Projects and their resources | yes | none |
-| Spaces (object storage) | yes: buckets, object names and contents | write and delete objects, create and delete buckets, in permitted buckets |
+| Spaces (object storage) | yes: buckets, object names and contents | write and delete objects, presigned upload URLs, create and delete buckets, in permitted buckets |
 | Account | yes | none |
 | This server's own policy | `get_mutation_policy` | none |
 
@@ -106,7 +106,7 @@ An agent can ask what it may touch with `get_mutation_policy`. It returns the pe
 
 **DNS goes by domain name.** A record can be created, changed or deleted only in a domain listed in `DO_MCP_DNS_DOMAINS`. Inside one, every record is fair game except the domain's own SOA and apex NS records: DigitalOcean manages those, and changing them can take the whole domain offline. That includes moving another NS record to the apex. Updates send only the fields that change, and every record is checked against its type first (an A record needs IPv4, an MX a priority, an SRV priority, port and weight, a CAA flags and tag), so a malformed record fails with a clear message instead of a DigitalOcean 422.
 
-**Spaces goes by bucket name.** Spaces (object storage) speaks the S3 API with its own keys, and a bucket can't be tagged, so a bucket is permitted if its name starts with a permitted prefix or it's listed in `DO_MCP_SPACES_BUCKETS`. Reads are unrestricted, like everywhere else: any bucket can be listed and any object read. Text up to 256 KiB comes back as text; anything larger or binary is described instead. Writes are text up to 1 MiB, every object and bucket is created private, and there's no way to make anything public or hand out a signed link. Object keys that a URL parser would rewrite (`..`, `.`, empty segments) are refused.
+**Spaces goes by bucket name.** Spaces (object storage) speaks the S3 API with its own keys, and a bucket can't be tagged, so a bucket is permitted if its name starts with a permitted prefix or it's listed in `DO_MCP_SPACES_BUCKETS`. Reads are unrestricted, like everywhere else: any bucket can be listed and any object read. Text up to 256 KiB comes back as text; anything larger or binary is described instead. Writes are text up to 1 MiB, and every object and bucket is created private. `presign_upload` hands out a URL that lets someone else upload one object, under the same rules: the bucket must be permitted, and the private ACL, content type and exact length (at most 1 MiB) are part of the signature, so an upload that sends anything else is refused by Spaces. The URL expires after 15 minutes by default, an hour at most. There's no way to make anything public or presign a download. Object keys that a URL parser would rewrite (`..`, `.`, empty segments) are refused.
 
 **Resizing respects the cost ceilings.** `resize_droplet` only accepts allowed sizes and, because DigitalOcean only resizes a powered-off Droplet, tells the agent to shut it down first instead of passing on an opaque error. `disk: true` is offered but described as permanent. `resize_volume` can only grow a volume, up to `DO_MCP_MAX_VOLUME_GB`.
 
@@ -165,7 +165,7 @@ To point an MCP client at your clone instead of GitHub, use `"command": "node"` 
 
 ## Tests
 ```sh
-npm test          # 197 offline tests: a mocked API, plus the real CLI run over stdio
+npm test          # 201 offline tests: a mocked API, plus the real CLI run over stdio
 npm run check     # typecheck src and tests
 ```
 
@@ -195,7 +195,7 @@ I tested this live with a limited-scope key on Linux. Reads, tagged creates, vol
 - [ ] **Any firewall write succeeding.** The key had no firewall scope, so `create_firewall`, `delete_firewall`, `add_firewall_rules`, `remove_firewall_rules`, `add_firewall_targets` and `remove_firewall_targets` have only been run against a mocked API. That includes whether DigitalOcean accepts the rule shape I send and the DELETE-with-a-body calls for removing rules and targets. The assumption the gate rests on, that a firewall's `tags` and `droplet_ids` choose the Droplets it applies to, is confirmed by DigitalOcean's docs, not by a live run.
 - [ ] **The snapshot, rebuild and resize tools** (`snapshot_droplet`, `snapshot_volume`, `rebuild_droplet`, `tag_snapshot`, `resize_droplet`, `resize_volume`), and snapshot provenance through `resource_id`, and `get_action`, `list_sizes`, `list_regions`, `list_images`. Offline tests only. The request shapes come from DigitalOcean's OpenAPI spec.
 - [ ] **DNS record writes** (`create_domain_record`, `update_domain_record`, `delete_domain_record`). Offline tests only; the request shapes, including PATCH for updates, come from DigitalOcean's spec.
-- [ ] **Spaces against real Spaces.** Offline tests only. The request signer reproduces AWS's published Signature V4 example, and that's a permanent test, but no request has reached `digitaloceanspaces.com`.
+- [ ] **Spaces against real Spaces**, including whether Spaces enforces the signed length and ACL on a presigned upload the way S3 does. Offline tests only. The request signer reproduces AWS's published Signature V4 example, and that's a permanent test, but no request has reached `digitaloceanspaces.com`.
 - [ ] **Protected tags against a real account**, including the Droplet listing by tag that guards firewalls. Offline tests only.
 - [ ] `list_firewalls`, `get_firewall`, `list_reserved_ips`, `get_reserved_ip` returning data. I only saw the 403 passed through.
 - [ ] `reboot_droplet`, `power_on_droplet`, `power_off_droplet` completing. The key lacked `droplet:update`, so DigitalOcean answered 403 after the gate had allowed the call. `shutdown_droplet` was never called.

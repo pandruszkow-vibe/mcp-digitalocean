@@ -14,14 +14,14 @@ const READS = allTools.filter(x => /^(list|get)_/.test(x.name)).map(x => x.name)
 const WRITES = allTools.filter(x => !/^(list|get)_/.test(x.name)).map(x => x.name);
 
 describe("tool annotations and filtering", () => {
-  test("28 reads and 30 writes, and readOnlyHint matches the name", () => {
+  test("28 reads and 31 writes, and readOnlyHint matches the name", () => {
     assert.equal(READS.length, 28);
-    assert.equal(WRITES.length, 30);
+    assert.equal(WRITES.length, 31);
     for (const tool of allTools) assert.equal(tool.annotations?.readOnlyHint, READS.includes(tool.name), tool.name);
   });
   test("read-only lists exactly the reads; normal mode lists everything", () => {
     assert.deepEqual(toolsFor(true).map(x => x.name).sort(), [...READS].sort());
-    assert.equal(toolsFor(false).length, 58);
+    assert.equal(toolsFor(false).length, 59);
   });
 });
 
@@ -54,6 +54,7 @@ describe("read-only mode refuses every write tool before anything happens", () =
     delete_domain_record: { domain: "example.com", record_id: 1 },
     put_object: { bucket: "data", key: "a.txt", content: "hi" }, // no Spaces configured here: refused by the tool
     delete_object: { bucket: "data", key: "a.txt" },
+    presign_upload: { bucket: "data", key: "a.txt", content_length: 2 },
     create_bucket: { bucket: "data" },
     delete_bucket: { bucket: "data" },
   };
@@ -112,7 +113,7 @@ describe("CLI over stdio", () => {
   }
   test("default is read/write", async () => {
     const { tools, call } = await listTools([]);
-    assert.equal(tools.length, 58);
+    assert.equal(tools.length, 59);
     assert.match(call.content[0]!.text, /Invalid arguments/); // reached validation, i.e. the tool exists
   });
   test("--read-only hides the write tools and refuses calls to them", async () => {
