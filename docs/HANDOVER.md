@@ -42,8 +42,8 @@ To add a tool:
 | # | Task | Why | Priority | How to tell it's done |
 |---|---|---|---|---|
 | 1 | Run `npm run test:live` in full mode with a fully scoped throwaway token | Most write paths have never reached the real API | High | No FAIL, and SKIP only for things deliberately out of scope |
-| 2 | Extend the live harness to cover firewall writes, snapshots and provenance, `tag_snapshot`, resize, DNS writes, protected tags and Spaces | Without it, task 2 can't exercise them | High | Each appears as PASS in a full live run |
-| 3 | Confirm firewall writes live: the rule shape, and DELETE with a body for rules and targets | The rule invariant is documented but the requests are untested | High | Part of task 2 |
+| 2 | Extend the live harness to cover firewall writes, snapshots and provenance, `tag_snapshot`, resize, DNS writes, protected tags and Spaces | Without it, task 1 can't exercise them | High | Each appears as PASS in a full live run |
+| 3 | Confirm firewall writes live: the rule shape, and DELETE with a body for rules and targets | The rule invariant is documented but the requests are untested | High | Part of task 1 |
 | 4 | Confirm snapshot provenance live: a snapshot's `resource_id` names its Droplet or volume | Provenance relies on it | High | `delete_snapshot` works on a snapshot that is only permitted through its source |
 | 5 | Test Spaces live with a key, including whether a presigned upload with the wrong length or no ACL header is refused | The signer is proven against AWS's example, but `digitaloceanspaces.com` has never been called | High | Upload with the returned headers succeeds; with a different length, it fails |
 | 6 | Find the minimal token scopes by removing them one at a time | The README's list comes from the spec | Medium | README scope list marked "verified" |
