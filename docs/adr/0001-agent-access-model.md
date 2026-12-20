@@ -74,7 +74,7 @@ The danger is building from a copy of production, so the source of a snapshot mu
 
 ## Consequences
 - **The gate is only as trustworthy as the account.** Anyone with DigitalOcean access can tag or rename a production resource into reach. Keep prefixes specific, and protect what matters.
-- **A permitted Droplet is a foothold.** It has internet access, `user_data` is on by default, and it sees whatever its VPC reaches. `DO_MCP_VPC_UUID` should name a dedicated VPC.
+- **A permitted Droplet is a foothold.** It has internet access, `user_data` is on by default, and it sees whatever its VPC reaches. `DO_MCP_VPC_UUID` should name a dedicated VPC, but it stays optional by decision (2026-12-20). Without it, created Droplets go into the region's default VPC, usually shared with other workloads, and the server warns at startup. Requiring it was judged more friction than it's worth for a single-user setup.
 - **A listed DNS domain or permitted bucket is fully in reach**, including mail hijack through MX records.
 - **Check and change are separate requests**, so a concurrent edit between them could slip past. This is accepted as negligible.
 - **Most of the newer surface has only been tested against a mocked API.** See `docs/HANDOVER.md`.

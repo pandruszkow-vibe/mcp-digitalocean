@@ -32,7 +32,7 @@ There isn't one. `npm exec` fetches the repo from GitHub, compiles it and runs i
   "mcpServers": {
     "digitalocean": {
       "command": "npm",
-      "args": ["exec", "-y", "--", "git+https://github.com/pandruszkow/mcp-digitalocean.git"],
+      "args": ["exec", "-y", "--", "git+https://github.com/pandruszkow-vibe/mcp-digitalocean.git"],
       "env": {
         "DO_MCP_API_TOKEN": "dop_v1_...",
         "DO_MCP_MUTATION_TAGS": "ai-managed,sandbox",
@@ -47,7 +47,7 @@ There isn't one. `npm exec` fetches the repo from GitHub, compiles it and runs i
 
 The tags (`ai-managed`, `sandbox`), name prefixes (`mcp-`, `AI.Dev.`) and protected tag (`do-not-delete`) above are the ones I use, so swap in your own. Nothing is permitted by default: with neither variable set the server refuses to start, unless it's read-only.
 
-The first start is slow because it clones and compiles; npm caches the result. This runs whatever is on `main`, with your DigitalOcean token in its environment. To freeze it, pin a commit: `git+https://github.com/pandruszkow/mcp-digitalocean.git#<commit>`.
+The first start is slow because it clones and compiles; npm caches the result. This runs whatever is on `main`, with your DigitalOcean token in its environment. To freeze it, pin a commit: `git+https://github.com/pandruszkow-vibe/mcp-digitalocean.git#<commit>`.
 
 It's `npm exec` and not `npx` on purpose. On npm 9 and 10.0 (Debian packages 9.2), `npx` can't build a git package: it exits after a few seconds without printing anything, so your MCP client just reports the server closing. `npm exec` works on every npm I tried.
 
@@ -57,7 +57,7 @@ Or leave `DO_MCP_API_TOKEN` out of the config and export it in the shell that st
 Read/write is the default. Pass `--read-only` and the server lists only the 28 read tools. The 31 that change something aren't just hidden: calling one anyway is refused before any request is made. Neither `DO_MCP_MUTATION_TAGS` nor `DO_MCP_MUTATION_NAME_PREFIXES` is needed in this mode.
 
 ```json
-"args": ["exec", "-y", "--", "git+https://github.com/pandruszkow/mcp-digitalocean.git", "--read-only"]
+"args": ["exec", "-y", "--", "git+https://github.com/pandruszkow-vibe/mcp-digitalocean.git", "--read-only"]
 ```
 
 `DO_MCP_READ_ONLY=true` does the same, and `--read-only` wins over `DO_MCP_READ_ONLY=false`. The env var is parsed the way GitHub's MCP server parses its read-only switch: empty, `false`, `0`, `no`, `off`, `n` and `f` mean off, anything else means on, so a typo fails towards read-only. Unknown arguments are an error, so `--readonly` isn't silently ignored.
@@ -155,7 +155,7 @@ test/*.test.ts        offline tests against a mocked API; test/live/ runs agains
 
 ## Development
 ```sh
-git clone https://github.com/pandruszkow/mcp-digitalocean.git
+git clone https://github.com/pandruszkow-vibe/mcp-digitalocean.git
 cd mcp-digitalocean
 npm install    # also compiles to dist/, via the prepare script
 DO_MCP_API_TOKEN=... DO_MCP_MUTATION_TAGS=ai-managed npm run dev

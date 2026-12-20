@@ -3,15 +3,11 @@
 State as of 2026-12-20, version 0.6.0. The design and the reasons behind it are in `docs/adr/0001-agent-access-model.md`; this file covers how to pick the work up.
 
 ## Where things are
-- **Code.** All work is on branch `claude/stoic-lovelace-l552j2`. `main` is behind it, and the merge is a clean fast-forward:
-  ```sh
-  git fetch origin && git checkout main && git merge --ff-only origin/claude/stoic-lovelace-l552j2 && git push origin main
-  ```
-  The branch can be deleted afterwards. The automated session could neither push `main` (auto mode refused) nor delete branches (proxy refused).
+- **Code.** The repository lives at `pandruszkow-vibe/mcp-digitalocean` (moved from `pandruszkow/mcp-digitalocean`, which redirects for now). Everything is merged into `main` (PR #2). The work branch `claude/stoic-lovelace-l552j2` is only needed for the follow-up doc commit, and can be deleted once that's merged.
 - **Tools.** 59 in total: 28 read, 31 write. Read-only mode lists only the 28.
 - **Tests.** 201 offline tests pass (`npm test`), and the typecheck is clean (`npm run check`). They cover every security rule, the real CLI over stdio, and a check of the Spaces signer against AWS's published Signature V4 example.
 - **Dependencies.** `@modelcontextprotocol/sdk`, `zod`, `aws4fetch` (only its signer is used), plus dev tools. `npm audit` is clean.
-- **Running it.** Claude Desktop runs it with `"command": "npm", "args": ["exec", "-y", "--", "git+https://github.com/pandruszkow/mcp-digitalocean.git"]`. That tracks `main`, so it gets this work only once it's merged.
+- **Running it.** Claude Desktop runs it with `"command": "npm", "args": ["exec", "-y", "--", "git+https://github.com/pandruszkow-vibe/mcp-digitalocean.git"]`. That tracks `main`. Desktop configs that still use the old `pandruszkow/` URL work through GitHub's redirect, but should be switched: the redirect stops if a new repository is ever created under the old name.
 
 ## How the code is laid out
 `README.md` has a code map. In short:
@@ -38,21 +34,23 @@ To add a tool:
 - **Spaces uses its own key**, not the API token. Without `DO_MCP_SPACES_KEY` and `DO_MCP_SPACES_SECRET`, the Spaces tools refuse.
 - **The live harness's full mode creates billable resources** and can only delete them with delete scopes. `npm run live:manifest` lists what's left.
 
+## Decided since the first handover
+- **Merged** into `main` (PR #2), and the repository moved to `pandruszkow-vibe/mcp-digitalocean`.
+- **`DO_MCP_VPC_UUID` stays optional.** Without it, created Droplets land in the region's default VPC and the server prints a warning at startup. The README recommends a dedicated VPC, and the ADR records the trade-off.
+
 ## What needs doing
 | # | Task | Why | Priority | How to tell it's done |
 |---|---|---|---|---|
-| 1 | Merge the branch into `main`, then delete the branch | Desktop runs `main`, which lacks DNS, Spaces and everything since 0.4.0 | High | `main` equals the branch; Desktop's `get_mutation_policy` shows `dns_domains` and `spaces_buckets` |
-| 2 | Run `npm run test:live` in full mode with a fully scoped throwaway token | Most write paths have never reached the real API | High | No FAIL, and SKIP only for things deliberately out of scope |
-| 3 | Extend the live harness to cover firewall writes, snapshots and provenance, `tag_snapshot`, resize, DNS writes, protected tags and Spaces | Without it, task 2 can't exercise them | High | Each appears as PASS in a full live run |
-| 4 | Confirm firewall writes live: the rule shape, and DELETE with a body for rules and targets | The rule invariant is documented but the requests are untested | High | Part of task 2 |
-| 5 | Confirm snapshot provenance live: a snapshot's `resource_id` names its Droplet or volume | Provenance relies on it | High | `delete_snapshot` works on a snapshot that is only permitted through its source |
-| 6 | Test Spaces live with a key, including whether a presigned upload with the wrong length or no ACL header is refused | The signer is proven against AWS's example, but `digitaloceanspaces.com` has never been called | High | Upload with the returned headers succeeds; with a different length, it fails |
-| 7 | Find the minimal token scopes by removing them one at a time | The README's list comes from the spec | Medium | README scope list marked "verified" |
-| 8 | Transfer the repository to the `vibe` org, then update URLs in `package.json`, the README and the Desktop config | It belongs with the AI-built projects | Medium | Old URL redirects, new URL used everywhere |
-| 9 | Add CI (GitHub Actions running `npm test` and `npm run check`) on Node 22 and 24 | Nothing runs the suite automatically, and Node 20 is end-of-life | Medium | A green check on each push |
-| 10 | Decide on Node 20: either run the suite on it, or raise `engines` to `>=22` | Node 20 is end-of-life but the owner's machine runs 20.19.4 | Medium | One of the two is done and the README matches |
-| 11 | Decide whether `DO_MCP_VPC_UUID` becomes required | Without it, agent Droplets share the region's default VPC | Medium | Config enforces it, or the README says why not |
-| 12 | Optional `DO_MCP_PROJECT_ID` so created resources land in a project | Keeps agent resources together and easy to clean up | Low | New resources appear in the project |
-| 13 | Deny rules with the `all` protocol | DigitalOcean's docs allow it, its API spec doesn't list it | Low | Verified live, then added to the schema |
-| 14 | Try other MCP clients (Claude Code, Cursor) and other systems (macOS, Windows) | Only Claude Desktop on Linux and the SDK client have been used | Low | Notes in the README |
-| 15 | Test real failure modes live: timeouts, 429, 5xx | Only covered with mocks | Low | Messages match what the mocks produce |
+| 1 | Run `npm run test:live` in full mode with a fully scoped throwaway token | Most write paths have never reached the real API | High | No FAIL, and SKIP only for things deliberately out of scope |
+| 2 | Extend the live harness to cover firewall writes, snapshots and provenance, `tag_snapshot`, resize, DNS writes, protected tags and Spaces | Without it, task 2 can't exercise them | High | Each appears as PASS in a full live run |
+| 3 | Confirm firewall writes live: the rule shape, and DELETE with a body for rules and targets | The rule invariant is documented but the requests are untested | High | Part of task 2 |
+| 4 | Confirm snapshot provenance live: a snapshot's `resource_id` names its Droplet or volume | Provenance relies on it | High | `delete_snapshot` works on a snapshot that is only permitted through its source |
+| 5 | Test Spaces live with a key, including whether a presigned upload with the wrong length or no ACL header is refused | The signer is proven against AWS's example, but `digitaloceanspaces.com` has never been called | High | Upload with the returned headers succeeds; with a different length, it fails |
+| 6 | Find the minimal token scopes by removing them one at a time | The README's list comes from the spec | Medium | README scope list marked "verified" |
+| 7 | Switch the Desktop config to the `pandruszkow-vibe` URL, and delete the `claude/stoic-lovelace-l552j2` branch once its last commit is merged | The repo has moved and the old URL only works through a redirect; the repo's own files already use the new URL | Medium | Desktop starts the server from the new URL |
+| 8 | Add CI (GitHub Actions running `npm test` and `npm run check`) on Node 22 and 24 | Nothing runs the suite automatically, and Node 20 is end-of-life | Medium | A green check on each push |
+| 9 | Decide on Node 20: either run the suite on it, or raise `engines` to `>=22` | Node 20 is end-of-life but the owner's machine runs 20.19.4 | Medium | One of the two is done and the README matches |
+| 10 | Optional `DO_MCP_PROJECT_ID` so created resources land in a project | Keeps agent resources together and easy to clean up | Low | New resources appear in the project |
+| 11 | Deny rules with the `all` protocol | DigitalOcean's docs allow it, its API spec doesn't list it | Low | Verified live, then added to the schema |
+| 12 | Try other MCP clients (Claude Code, Cursor) and other systems (macOS, Windows) | Only Claude Desktop on Linux and the SDK client have been used | Low | Notes in the README |
+| 13 | Test real failure modes live: timeouts, 429, 5xx | Only covered with mocks | Low | Messages match what the mocks produce |
