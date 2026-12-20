@@ -1,20 +1,15 @@
 import type { Tool } from "@modelcontextprotocol/sdk/types.js";
 import { err, type ToolContext, type ToolDef, type ToolResult } from "./types.js";
 
-import { tools as account } from "./account.js";
-import { tools as mutationPolicy } from "./mutation-policy.js";
-import { tools as actions } from "./actions.js";
-import { tools as catalog } from "./catalog.js";
+import { tools as info } from "./info.js";
 import { tools as droplets } from "./droplets.js";
 import { tools as volumes } from "./volumes.js";
 import { tools as snapshots } from "./snapshots.js";
 import { tools as firewalls } from "./firewalls.js";
 import { tools as domains } from "./domains.js";
-import { tools as sshKeys } from "./ssh-keys.js";
-import { tools as reservedIps } from "./reserved-ips.js";
-import { tools as projects } from "./projects.js";
+import { tools as spaces } from "./spaces.js";
 
-const defs: ToolDef[] = [account, mutationPolicy, actions, catalog, droplets, volumes, snapshots, firewalls, domains, sshKeys, reservedIps, projects].flat();
+const defs: ToolDef[] = [info, droplets, volumes, snapshots, firewalls, domains, spaces].flat();
 
 const byName = new Map<string, ToolDef>();
 for (const d of defs) {

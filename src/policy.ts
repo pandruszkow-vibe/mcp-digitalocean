@@ -1,4 +1,4 @@
-import { ToolError } from "./errors.js";
+import { ToolError, rejected } from "./errors.js";
 import type { Config } from "./config.js";
 
 // Pure policy helpers. Tags and name prefixes are two independent allow-lists, and a resource is "permitted" if EITHER
@@ -39,6 +39,18 @@ export function assertMayMutate(resource: Named, rules: Rules, desc: string): vo
   if (!v.ok) throw new ToolError(v.reason);
 }
 
+/** Cost ceilings: an allowlist of Droplet sizes, and a cap on volume size. Both are off unless configured. */
+export function assertSizeAllowed(config: Pick<Config, "allowedSizes">, size: string): void {
+  if (config.allowedSizes.length > 0 && !config.allowedSizes.includes(size)) {
+    throw rejected(`size ${size} is not allowed here. Allowed sizes: ${config.allowedSizes.join(", ")}`);
+  }
+}
+export function assertVolumeSize(config: Pick<Config, "maxVolumeGb">, gigabytes: number): void {
+  if (config.maxVolumeGb !== undefined && gigabytes > config.maxVolumeGb) {
+    throw rejected(`${gigabytes} GiB is over this server's limit of ${config.maxVolumeGb} GiB per volume`);
+  }
+}
+
 /**
  * Tags that a request would attach or select. Tags are selectors in DigitalOcean (firewalls, load balancers and
  * trusted sources match on them), so one permitted tag plus a foreign one would pull the new resource into
@@ -47,7 +59,7 @@ export function assertMayMutate(resource: Named, rules: Rules, desc: string): vo
 export function assertAllPermitted(tags: readonly string[], allowed: readonly string[], what: string): void {
   const bad = tags.filter(t => !allowed.includes(t));
   if (bad.length > 0) {
-    throw new ToolError(`Mutation rejected: ${what} uses tags that are not permitted: [${bad.join(", ")}]. Permitted: ${allowed.join(", ")}`);
+    throw rejected(`${what} uses tags that are not permitted: [${bad.join(", ")}]. Permitted: ${allowed.join(", ")}`);
   }
 }
 
@@ -60,6 +72,15 @@ export function assertCreateAllowed(req: { name?: string; tags?: readonly string
   assertAllPermitted(tags, rules.mutationAllowedTags, what);
   if (tags.length === 0 && !hasPermittedPrefix(req.name, rules)) {
     const orName = rules.mutationAllowedNamePrefixes.length > 0 ? " or a name starting with a permitted prefix" : "";
-    throw new ToolError(`Mutation rejected: resource must be created with at least one permitted tag${orName}. ${permitted(rules)}`);
+    throw rejected(`resource must be created with at least one permitted tag${orName}. ${permitted(rules)}`);
   }
+}
+
+/** A bucket can't be tagged, so its name decides: a permitted prefix, or listed in DO_MCP_SPACES_BUCKETS. */
+export function assertBucketPermitted(config: Pick<Config, "mutationAllowedNamePrefixes" | "spacesBuckets">, bucket: string): void {
+  if (hasPermittedPrefix(bucket, config) || config.spacesBuckets.includes(bucket)) return;
+  throw rejected(
+    `bucket ${bucket} is not permitted: its name doesn't start with a permitted prefix and it isn't in DO_MCP_SPACES_BUCKETS. ` +
+      `Allowed buckets: ${config.spacesBuckets.join(", ") || "(none)"}. Permitted name prefixes: ${config.mutationAllowedNamePrefixes.join(", ") || "(none)"}`,
+  );
 }

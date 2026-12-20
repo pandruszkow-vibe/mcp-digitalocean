@@ -3,6 +3,8 @@
 import { z } from "zod";
 import { isIP } from "node:net";
 
+export const SPACES_REGION_RE = /^[a-z]{3}\d$/;
+export const BUCKET_RE = /^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/;
 export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export const intId = (what: string) => z.number().int().positive().max(Number.MAX_SAFE_INTEGER).describe(what);

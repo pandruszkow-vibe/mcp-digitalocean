@@ -2,7 +2,7 @@
 // found to be permitted (a permitted tag, or a name with a permitted prefix, and no protected tag). Missing or
 // unexpected response shapes fail closed.
 import { path } from "./do-api.js";
-import { ToolError } from "./errors.js";
+import { ToolError, rejected } from "./errors.js";
 import { assertMayMutate, mutationVerdict, protectedTagOf } from "./policy.js";
 import { UUID_RE } from "./schemas.js";
 import type { ToolContext } from "./tools/types.js";
@@ -80,11 +80,11 @@ export async function assertNoProtectedDropletsWithTag(ctx: ToolContext, tag: st
     if (!Array.isArray(droplets)) throw new ToolError(`Unexpected API response while listing Droplets tagged ${tag}`);
     for (const d of droplets) {
       const prot = protectedTagOf(d.tags, ctx.config);
-      if (prot !== undefined) throw new ToolError(`Mutation rejected: ${desc} would reach Droplet ${String(d.id)} through the tag "${tag}", and that Droplet is protected by the tag "${prot}"`);
+      if (prot !== undefined) throw rejected(`${desc} would reach Droplet ${String(d.id)} through the tag "${tag}", and that Droplet is protected by the tag "${prot}"`);
     }
     if (droplets.length < PAGE) return;
   }
-  throw new ToolError(`Mutation rejected: too many Droplets carry the tag "${tag}" to check them all for protected tags`);
+  throw rejected(`too many Droplets carry the tag "${tag}" to check them all for protected tags`);
 }
 
 /** A numeric image: permitted by its own tag or name, or, if it is a Droplet snapshot, by where it came from. */

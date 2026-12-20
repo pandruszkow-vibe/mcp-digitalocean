@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { path } from "../do-api.js";
-import { ToolError } from "../errors.js";
+import { ToolError, rejected } from "../errors.js";
 import { assertAllPermitted, hasPermittedPrefix } from "../policy.js";
 import { assertNoProtectedDropletsWithTag, requireDroplet } from "../guards.js";
 import * as s from "../schemas.js";
@@ -52,10 +52,6 @@ const ruleLists = {
   outbound_rules: z.array(outboundRule).max(MAX_RULES).optional(),
 };
 const hasRules = (a: { inbound_rules?: unknown[]; outbound_rules?: unknown[] }) => (a.inbound_rules?.length ?? 0) + (a.outbound_rules?.length ?? 0) > 0;
-const ruleBody = (a: { inbound_rules?: unknown[]; outbound_rules?: unknown[] }) => ({
-  ...(a.inbound_rules ? { inbound_rules: a.inbound_rules } : {}),
-  ...(a.outbound_rules ? { outbound_rules: a.outbound_rules } : {}),
-});
 
 type Selection = { name: string; tags: string[]; droplet_ids: number[] };
 
@@ -73,7 +69,7 @@ async function getFirewall(ctx: ToolContext, id: string): Promise<Selection> {
 /** Every Droplet these targets reach must be permitted and unprotected: tags must be permitted tags, Droplets permitted. */
 async function assertTargetsPermitted(ctx: ToolContext, targets: Pick<Selection, "tags" | "droplet_ids">, desc: string): Promise<void> {
   const ids = [...new Set(targets.droplet_ids)];
-  if (ids.length > MAX_VERIFY) throw new ToolError(`Mutation rejected: ${desc} selects more than ${MAX_VERIFY} Droplets by ID`);
+  if (ids.length > MAX_VERIFY) throw rejected(`${desc} selects more than ${MAX_VERIFY} Droplets by ID`);
   assertAllPermitted(targets.tags, ctx.config.mutationAllowedTags, desc);
   for (const tag of new Set(targets.tags)) await assertNoProtectedDropletsWithTag(ctx, tag, desc);
   for (const id of ids) await requireDroplet(ctx, id);
@@ -82,8 +78,8 @@ async function assertTargetsPermitted(ctx: ToolContext, targets: Pick<Selection,
 /** Create, delete and rule changes affect everything the firewall applies to; an empty one must be yours by name. */
 async function assertFirewallState(ctx: ToolContext, fw: Selection, desc: string): Promise<void> {
   if (fw.tags.length + fw.droplet_ids.length === 0 && !hasPermittedPrefix(fw.name, ctx.config)) {
-    throw new ToolError(
-      `Mutation rejected: ${desc} selects no Droplets by tag or ID, so its scope cannot be verified. Only a firewall whose name starts with a permitted prefix may apply to nothing.`,
+    throw rejected(
+      `${desc} selects no Droplets by tag or ID, so its scope cannot be verified. Only a firewall whose name starts with a permitted prefix may apply to nothing.`,
     );
   }
   await assertTargetsPermitted(ctx, fw, desc);
@@ -129,12 +125,7 @@ export const tools = [
       .refine(hasRules, "at least one inbound or outbound rule is required"),
     async run(a, ctx) {
       await assertFirewallState(ctx, { name: a.name, tags: a.tags ?? [], droplet_ids: a.droplet_ids ?? [] }, "the new firewall");
-      return ctx.api.post("/firewalls", {
-        name: a.name,
-        ...ruleBody(a),
-        ...(a.tags ? { tags: a.tags } : {}),
-        ...(a.droplet_ids ? { droplet_ids: a.droplet_ids } : {}),
-      });
+      return ctx.api.post("/firewalls", a); // strict schema: `a` holds only the fields above
     },
   }),
 
@@ -153,10 +144,10 @@ export const tools = [
     name: "add_firewall_rules",
     description: "Add inbound and/or outbound rules to a firewall. " + INVARIANT,
     schema: z.strictObject({ id: firewallId, ...ruleLists }).refine(hasRules, "give at least one inbound or outbound rule"),
-    async run(a, ctx) {
-      await assertFirewallState(ctx, await getFirewall(ctx, a.id), `Firewall ${a.id}`);
-      await ctx.api.post(path`/firewalls/${a.id}/rules`, ruleBody(a));
-      return { id: a.id, added: { inbound_rules: a.inbound_rules?.length ?? 0, outbound_rules: a.outbound_rules?.length ?? 0 } };
+    async run({ id, ...rules }, ctx) {
+      await assertFirewallState(ctx, await getFirewall(ctx, id), `Firewall ${id}`);
+      await ctx.api.post(path`/firewalls/${id}/rules`, rules);
+      return { id, added: { inbound_rules: rules.inbound_rules?.length ?? 0, outbound_rules: rules.outbound_rules?.length ?? 0 } };
     },
   }),
 
@@ -164,10 +155,10 @@ export const tools = [
     name: "remove_firewall_rules",
     description: "Remove inbound and/or outbound rules from a firewall. Each rule must match an existing rule exactly. " + INVARIANT,
     schema: z.strictObject({ id: firewallId, ...ruleLists }).refine(hasRules, "give at least one inbound or outbound rule"),
-    async run(a, ctx) {
-      await assertFirewallState(ctx, await getFirewall(ctx, a.id), `Firewall ${a.id}`);
-      await ctx.api.delete(path`/firewalls/${a.id}/rules`, ruleBody(a));
-      return { id: a.id, removed: { inbound_rules: a.inbound_rules?.length ?? 0, outbound_rules: a.outbound_rules?.length ?? 0 } };
+    async run({ id, ...rules }, ctx) {
+      await assertFirewallState(ctx, await getFirewall(ctx, id), `Firewall ${id}`);
+      await ctx.api.delete(path`/firewalls/${id}/rules`, rules);
+      return { id, removed: { inbound_rules: rules.inbound_rules?.length ?? 0, outbound_rules: rules.outbound_rules?.length ?? 0 } };
     },
   }),
 

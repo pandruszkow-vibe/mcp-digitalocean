@@ -234,24 +234,24 @@ describe("get_mutation_policy", () => {
     t = setup(router, { DO_MCP_MUTATION_TAGS: "ai-managed, sandbox", DO_MCP_MUTATION_NAME_PREFIXES: "MCP-,AI.Dev." });
     const r = await t.call("get_mutation_policy", {});
     assert.equal(r.isError, undefined);
-    assert.deepEqual(JSON.parse(text(r)), { mutation_tags: ["ai-managed", "sandbox"], mutation_name_prefixes: ["MCP-", "AI.Dev."], protected_tags: [], allowed_droplet_sizes: null, max_volume_gb: null, user_data_allowed: true, read_only: false });
+    assert.deepEqual(JSON.parse(text(r)), { mutation_tags: ["ai-managed", "sandbox"], mutation_name_prefixes: ["MCP-", "AI.Dev."], dns_domains: [], spaces_buckets: [], spaces_configured: false, protected_tags: [], allowed_droplet_sizes: null, max_volume_gb: null, user_data_allowed: true, read_only: false });
     assert.equal(t.calls.length, 0);
   });
   test("an unconfigured list is an empty list, not missing", async () => {
     t = setup(router, { DO_MCP_MUTATION_TAGS: "", DO_MCP_MUTATION_NAME_PREFIXES: "mcp-" });
-    assert.deepEqual(JSON.parse(text(await t.call("get_mutation_policy", {}))), { mutation_tags: [], mutation_name_prefixes: ["mcp-"], protected_tags: [], allowed_droplet_sizes: null, max_volume_gb: null, user_data_allowed: true, read_only: false });
+    assert.deepEqual(JSON.parse(text(await t.call("get_mutation_policy", {}))), { mutation_tags: [], mutation_name_prefixes: ["mcp-"], dns_domains: [], spaces_buckets: [], spaces_configured: false, protected_tags: [], allowed_droplet_sizes: null, max_volume_gb: null, user_data_allowed: true, read_only: false });
     t.restore();
     t = setup(router, TAGS);
-    assert.deepEqual(JSON.parse(text(await t.call("get_mutation_policy", {}))), { mutation_tags: ["ai-managed"], mutation_name_prefixes: [], protected_tags: [], allowed_droplet_sizes: null, max_volume_gb: null, user_data_allowed: true, read_only: false });
+    assert.deepEqual(JSON.parse(text(await t.call("get_mutation_policy", {}))), { mutation_tags: ["ai-managed"], mutation_name_prefixes: [], dns_domains: [], spaces_buckets: [], spaces_configured: false, protected_tags: [], allowed_droplet_sizes: null, max_volume_gb: null, user_data_allowed: true, read_only: false });
   });
   test("still available in read-only mode, and says so", async () => {
     t = setup(router, { DO_MCP_READ_ONLY: "true", DO_MCP_MUTATION_TAGS: "" }); // read-only, nothing configured
     const r = await t.call("get_mutation_policy", {});
     assert.equal(r.isError, undefined);
-    assert.deepEqual(JSON.parse(text(r)), { mutation_tags: [], mutation_name_prefixes: [], protected_tags: [], allowed_droplet_sizes: null, max_volume_gb: null, user_data_allowed: true, read_only: true });
+    assert.deepEqual(JSON.parse(text(r)), { mutation_tags: [], mutation_name_prefixes: [], dns_domains: [], spaces_buckets: [], spaces_configured: false, protected_tags: [], allowed_droplet_sizes: null, max_volume_gb: null, user_data_allowed: true, read_only: true });
     t.restore();
     t = setup(router, { ...BOTH, DO_MCP_READ_ONLY: "true" }); // read-only, but the lists are still reported
-    assert.deepEqual(JSON.parse(text(await t.call("get_mutation_policy", {}))), { mutation_tags: ["ai-managed"], mutation_name_prefixes: ["mcp-"], protected_tags: [], allowed_droplet_sizes: null, max_volume_gb: null, user_data_allowed: true, read_only: true });
+    assert.deepEqual(JSON.parse(text(await t.call("get_mutation_policy", {}))), { mutation_tags: ["ai-managed"], mutation_name_prefixes: ["mcp-"], dns_domains: [], spaces_buckets: [], spaces_configured: false, protected_tags: [], allowed_droplet_sizes: null, max_volume_gb: null, user_data_allowed: true, read_only: true });
   });
   test("takes no arguments", async () => {
     t = setup(router, BOTH);

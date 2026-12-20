@@ -289,6 +289,9 @@ describe("cost ceilings", () => {
     assert.deepEqual(JSON.parse(text(await t.call("get_mutation_policy", {}))), {
       mutation_tags: ["ai-managed"],
       mutation_name_prefixes: ["mcp-"],
+      dns_domains: [],
+      spaces_buckets: [],
+      spaces_configured: false,
       protected_tags: ["do-not-delete"],
       allowed_droplet_sizes: ["s-1vcpu-1gb"],
       max_volume_gb: 50,
@@ -314,8 +317,8 @@ describe("read tools for the new flows", () => {
     await t.call("list_images", { private: true, tag_name: "ai-managed" });
     await t.call("list_images", { private: false });
     assert.deepEqual(t.calls.map(c => c.path), [
-      "/v2/images?page=1&per_page=50&type=distribution",
-      "/v2/images?page=1&per_page=50&private=true&tag_name=ai-managed",
+      "/v2/images?type=distribution&page=1&per_page=50",
+      "/v2/images?private=true&tag_name=ai-managed&page=1&per_page=50",
       "/v2/images?page=1&per_page=50",
     ]);
     assert.match(text(await t.call("list_images", { type: "backup" })), /Invalid arguments/);
@@ -429,7 +432,7 @@ describe("audit log", () => {
       const all = c.lines.join("\n");
       assert.ok(!all.includes("SECRET-IN-CLOUD-INIT") && !all.includes("198.51.100.7"), all);
       const a = c.audit();
-      assert.match(a[0]!, /create_droplet name="mcp-x" image="ubuntu-24-04-x64" size="s-1vcpu-1gb" -> ok/);
+      assert.match(a[0]!, /create_droplet region="nyc3" name="mcp-x" image="ubuntu-24-04-x64" size="s-1vcpu-1gb" -> ok/);
       assert.match(a[1]!, /add_firewall_rules id="00000000-0000-0000-0000-000000000001" -> ok/);
       assert.match(a[2]!, /delete_droplet id=1 -> failed: DigitalOcean API error 500/);
       assert.match(a[3]!, /delete_droplet -> refused: read-only mode/);
@@ -456,6 +459,6 @@ describe("the real CLI", () => {
     assert.match(stderr, /protocol error/);
     const lines = stdout.trim().split("\n");
     assert.ok(lines.every(l => JSON.parse(l).jsonrpc === "2.0"), stdout);
-    assert.equal(JSON.parse(lines.at(-1)!).result.serverInfo.version, "0.5.0");
+    assert.equal(JSON.parse(lines.at(-1)!).result.serverInfo.version, "0.6.0");
   });
 });

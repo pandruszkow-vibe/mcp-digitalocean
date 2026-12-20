@@ -5,11 +5,12 @@ import type { ToolResult } from "../src/tools/types.js";
 
 export interface Recorded {
   method: string;
+  host: string;
   path: string; // pathname + search as sent
   body?: unknown;
   init: RequestInit;
 }
-type Reply = { status?: number; json?: unknown; text?: string; headers?: Record<string, string> };
+export type Reply = { status?: number; json?: unknown; text?: string; bytes?: Uint8Array<ArrayBuffer>; headers?: Record<string, string> };
 export type Router = (method: string, path: string) => Reply | undefined;
 
 export const TAGGED = ["ai-managed"];
@@ -20,10 +21,16 @@ export function setup(router: Router, env: Record<string, string | undefined> = 
   const realFetch = globalThis.fetch;
   globalThis.fetch = (async (url: string | URL, init: RequestInit = {}) => {
     const u = new URL(String(url));
-    calls.push({ method: init.method ?? "GET", path: u.pathname + u.search, body: init.body ? JSON.parse(String(init.body)) : undefined, init });
+    let body: unknown = init.body ?? undefined;
+    try {
+      if (typeof body === "string") body = JSON.parse(body);
+    } catch {
+      /* not JSON (e.g. a Spaces object): keep the text */
+    }
+    calls.push({ method: init.method ?? "GET", host: u.host, path: u.pathname + u.search, body, init });
     const r = router(init.method ?? "GET", u.pathname + u.search) ?? { status: 404, json: { id: "not_found", message: "no route in test" } };
     if (r.status === 204) return new Response(null, { status: 204 });
-    return new Response(r.text ?? JSON.stringify(r.json ?? {}), { status: r.status ?? 200, headers: r.headers });
+    return new Response(r.bytes ?? r.text ?? JSON.stringify(r.json ?? {}), { status: r.status ?? 200, headers: r.headers });
   }) as typeof fetch;
   const config: Config = loadConfig({ DO_MCP_MUTATION_TAGS: "ai-managed,sandbox", ...env });
   const ctx = { api: new DoApi("tok"), config, readOnly: config.readOnly };

@@ -3,6 +3,7 @@ import type { Tool } from "@modelcontextprotocol/sdk/types.js";
 import type { DoApi } from "../do-api.js";
 import type { Config } from "../config.js";
 import { ToolError } from "../errors.js";
+import { paging } from "../schemas.js";
 
 export interface ToolContext {
   api: DoApi;
@@ -34,7 +35,7 @@ export const err = (message: string): ToolResult => text(message, true);
  * identifying fields of VALIDATED arguments are logged, JSON-quoted so a value can't forge a line; never user_data,
  * rules or anything else in the body.
  */
-const AUDIT_KEYS = ["id", "droplet_id", "name", "image", "snapshot_id", "size"] as const;
+const AUDIT_KEYS = ["id", "droplet_id", "domain", "record_id", "bucket", "key", "region", "type", "name", "image", "snapshot_id", "size"] as const;
 function auditTarget(args: unknown): string {
   if (!args || typeof args !== "object") return "";
   const parts: string[] = [];
@@ -50,6 +51,19 @@ function audit(tool: string, target: string, outcome: string): void {
 
 function describeIssues(error: z.ZodError): string {
   return error.issues.map(i => `${i.path.join(".") || "(arguments)"}: ${i.message}`).join("; ");
+}
+
+/**
+ * A paged list: GET apiPath, passing the validated arguments as the query. Filter names are DigitalOcean's own query
+ * parameter names, so nothing needs translating.
+ */
+export function listTool(name: string, description: string, apiPath: string, filters: z.ZodRawShape = {}): ToolDef {
+  return defineTool({ name, description, readOnly: true, schema: z.strictObject({ ...filters, ...paging }), run: (a, ctx) => ctx.api.get(apiPath, a) });
+}
+
+/** A single object: GET whatever path the validated arguments name. */
+export function getTool<S extends z.ZodObject>(name: string, description: string, schema: S, apiPath: (a: z.output<S>) => string): ToolDef {
+  return defineTool({ name, description, readOnly: true, schema, run: (a, ctx) => ctx.api.get(apiPath(a)) });
 }
 
 /**

@@ -4,7 +4,7 @@ import { ToolError } from "../errors.js";
 import { assertAllPermitted } from "../policy.js";
 import { requireSnapshot } from "../guards.js";
 import * as s from "../schemas.js";
-import { defineTool } from "./types.js";
+import { defineTool, getTool, listTool } from "./types.js";
 
 // Volume snapshots have UUID ids; Droplet snapshots have numeric ids.
 const snapshotId = z
@@ -14,22 +14,10 @@ const snapshotId = z
 const byId = z.strictObject({ id: snapshotId });
 
 export const tools = [
-  defineTool({
-    name: "list_snapshots",
-    readOnly: true,
-    description: "List snapshots. Optionally filter by resource type.",
-    schema: z.strictObject({ resource_type: z.enum(["droplet", "volume"]).optional().describe("Filter by snapshot source type"), ...s.paging }),
-    run: (a, ctx) =>
-      ctx.api.get("/snapshots", { page: a.page, per_page: a.per_page, ...(a.resource_type ? { resource_type: a.resource_type } : {}) }),
+  listTool("list_snapshots", "List snapshots. Optionally filter by resource type.", "/snapshots", {
+    resource_type: z.enum(["droplet", "volume"]).optional().describe("Filter by snapshot source type"),
   }),
-
-  defineTool({
-    name: "get_snapshot",
-    readOnly: true,
-    description: "Get details for a specific snapshot",
-    schema: byId,
-    run: ({ id }, ctx) => ctx.api.get(path`/snapshots/${id}`),
-  }),
+  getTool("get_snapshot", "Get details for a specific snapshot", byId, a => path`/snapshots/${a.id}`),
 
   defineTool({
     name: "delete_snapshot",

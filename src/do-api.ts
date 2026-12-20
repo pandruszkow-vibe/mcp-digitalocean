@@ -29,12 +29,17 @@ export function path(strings: TemplateStringsArray, ...values: Array<string | nu
 export class DoApi {
   constructor(private readonly token: string) {}
 
-  get<T>(apiPath: string, params?: Record<string, string | number>): Promise<T> {
+  /** Query parameters that are undefined or false are left out, so validated tool arguments can be passed as they are. */
+  get<T>(apiPath: string, params?: Record<string, unknown>): Promise<T> {
     return this.request<T>("GET", apiPath, params);
   }
 
   post<T>(apiPath: string, body: unknown): Promise<T> {
     return this.request<T>("POST", apiPath, undefined, body);
+  }
+
+  patch<T>(apiPath: string, body: unknown): Promise<T> {
+    return this.request<T>("PATCH", apiPath, undefined, body);
   }
 
   /** Some DELETEs carry a JSON body (removing rules, Droplets or tags from a firewall). */
@@ -43,16 +48,16 @@ export class DoApi {
   }
 
   /** The final URL must be exactly origin + /v2 + the path we built. Anything the URL parser would normalise is refused. */
-  private buildUrl(apiPath: string, params?: Record<string, string | number>): string {
+  private buildUrl(apiPath: string, params?: Record<string, unknown>): string {
     const url = new URL(ORIGIN + PREFIX + apiPath);
     if (url.origin !== ORIGIN || url.pathname !== PREFIX + apiPath || url.search !== "" || url.hash !== "") {
       throw new Error(`refusing non-canonical API path: ${apiPath}`);
     }
-    for (const [k, v] of Object.entries(params ?? {})) url.searchParams.set(k, String(v));
+    for (const [k, v] of Object.entries(params ?? {})) if (v !== undefined && v !== false) url.searchParams.set(k, String(v));
     return url.toString();
   }
 
-  private async request<T>(method: string, apiPath: string, params?: Record<string, string | number>, body?: unknown): Promise<T> {
+  private async request<T>(method: string, apiPath: string, params?: Record<string, unknown>, body?: unknown): Promise<T> {
     const url = this.buildUrl(apiPath, params);
 
     let response: Response;
