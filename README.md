@@ -213,12 +213,9 @@ I tested this live with a limited-scope key on Linux. Reads, tagged creates, vol
 - [ ] Starting through `npm exec` in clients other than Claude Desktop. It works in Claude Desktop on Linux with npm 9.2.0 and Node 20.19.4, where the `npx` form had failed silently. From the real GitHub URL it also cloned, compiled and ran on npm 10.9.9.
 - [ ] How real MCP clients treat `--read-only` and the `readOnlyHint` annotations. I only used the SDK's own client.
 
-## Future improvements
-- [ ] Close the gaps above with a fully scoped throwaway token
-- [ ] Make `DO_MCP_VPC_UUID` required instead of recommended
-- [ ] `project_id` on create, so test resources land in a project rather than the default one
-- [ ] Deny rules with the `all` protocol: DigitalOcean's docs allow them, its API spec doesn't list them yet
-- [ ] CI for `npm test` and `npm run check`
+## Design and handover
+- `docs/adr/0001-agent-access-model.md`: the access model, the reasons for it, and the alternatives that were rejected.
+- `docs/HANDOVER.md`: where things stand, what has and hasn't been tested live, and a table of what still needs doing.
 
 ## Licence
 CC0 1.0, see `LICENSE`.

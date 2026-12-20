@@ -459,6 +459,6 @@ describe("the real CLI", () => {
     assert.match(stderr, /protocol error/);
     const lines = stdout.trim().split("\n");
     assert.ok(lines.every(l => JSON.parse(l).jsonrpc === "2.0"), stdout);
-    assert.equal(JSON.parse(lines.at(-1)!).result.serverInfo.version, "0.5.0");
+    assert.equal(JSON.parse(lines.at(-1)!).result.serverInfo.version, "0.6.0");
   });
 });

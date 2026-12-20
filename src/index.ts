@@ -45,7 +45,7 @@ if (config.readOnly) {
 const ctx = { api: new DoApi(token), config, readOnly: config.readOnly };
 
 const server = new Server(
-  { name: "mcp-digitalocean", version: "0.5.0" },
+  { name: "mcp-digitalocean", version: "0.6.0" },
   { capabilities: { tools: {} } }
 );
 
