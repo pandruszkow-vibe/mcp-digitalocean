@@ -81,6 +81,7 @@ try {
     check("gate: caller-supplied volumes rejected", (x = await call("create_droplet", { ...base, tags: [PERMITTED], volumes: ["x"] })).isError && /Unrecognized key/.test(x.text));
     const publicImage: number | undefined = (await raw("GET", "/images?type=distribution&per_page=1")).json?.images?.[0]?.id;
     if (publicImage) check("gate: numeric image without a permitted tag refused", (x = await call("create_droplet", { ...base, image: publicImage, tags: [PERMITTED] })).isError && /has no permitted tags/.test(x.text), x.text);
+    if (publicImage) check("gate: image ID given as a string refused", (x = await call("create_droplet", { ...base, image: String(publicImage), tags: [PERMITTED] })).isError && /Invalid arguments/.test(x.text), x.text);
     check("gate: volume with a foreign tag refused", (await call("create_volume", { name: "mcpdo-should-not-exist", region: REGION, size_gigabytes: 1, tags: [PERMITTED, FOREIGN] })).isError);
     const rule = { protocol: "tcp", ports: "22", sources: { addresses: ["203.0.113.0/24"] } };
     check("gate: firewall selecting a foreign tag refused", (x = await call("create_firewall", { name: "mcpdo-fw", inbound_rules: [rule], tags: [FOREIGN] })).isError && /not permitted/.test(x.text), x.text);
@@ -184,19 +185,20 @@ async function full() {
   check("victim volume untouched", ((await raw("GET", `/volumes/${victimVol}`)).json.volume.droplet_ids as number[]).length === 0);
 
   // snapshots: DO rate-limits snapshot creation hard, so this part retries with backoff and then gives up loudly
-  const snapshot = async (name: string, tag: string, role: string) => {
+  // The victim is a snapshot of the victim volume: a snapshot of my own volume would be mine, whatever its tag.
+  const snapshot = async (source: string, name: string, tag: string, role: string) => {
     const known = own("snapshot", role) as string | undefined;
     if (known) return known;
     for (let i = 0; i < 4; i++) {
-      const r = await raw("POST", `/volumes/${myVol}/snapshots`, { name, tags: [tag] });
+      const r = await raw("POST", `/volumes/${source}/snapshots`, { name, tags: [tag] });
       if (r.status === 201) { track("snapshot", r.json.snapshot.id, role); return r.json.snapshot.id as string; }
       if (r.status !== 429) return void skip(`create ${role} snapshot`, `HTTP ${r.status}`);
       await sleep(70_000);
     }
     skip(`create ${role} snapshot`, "rate-limited by DigitalOcean (HTTP 429) on every attempt");
   };
-  const snapOk = await snapshot("mcpdo-snap-permitted", PERMITTED, "permitted");
-  const snapNo = await snapshot("mcpdo-snap-victim", FOREIGN, "victim");
+  const snapOk = await snapshot(myVol, "mcpdo-snap-permitted", PERMITTED, "permitted");
+  const snapNo = await snapshot(victimVol, "mcpdo-snap-victim", FOREIGN, "victim");
   if (snapOk) {
     check("read: get_snapshot", !(x = await call("get_snapshot", { id: snapOk })).isError && x.json?.snapshot?.id === snapOk, x.text.slice(0, 100));
     check("read: list_snapshots resource_type filter", !(x = await call("list_snapshots", { resource_type: "volume" })).isError && x.json.snapshots.every((s: { resource_type: string }) => s.resource_type === "volume"));

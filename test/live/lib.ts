@@ -22,6 +22,11 @@ export function track(type: ItemType, id: string | number, role?: string): void 
   ledger.push({ type, id, ...(role ? { role } : {}) });
   fs.writeFileSync(LEDGER_PATH, JSON.stringify(ledger, null, 1));
 }
+/** Forget a resource that is gone, so that a later run doesn't try to reuse it. */
+export function untrack(item: Item): void {
+  ledger.splice(ledger.indexOf(item), 1);
+  fs.writeFileSync(LEDGER_PATH, JSON.stringify(ledger, null, 1));
+}
 export const own = (type: ItemType, role: string) => ledger.find(x => x.type === type && x.role === role)?.id;
 
 export function token(): string {

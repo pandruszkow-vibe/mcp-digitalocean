@@ -1,6 +1,6 @@
 // Deletes ONLY what the ledger recorded, dependants first. Needs a token with delete scopes; without them it
 // reports what is left (use manifest.ts for that list).
-import { ledger, raw, sleep, type ItemType } from "./lib.js";
+import { ledger, raw, sleep, untrack, type ItemType } from "./lib.js";
 
 const order: ItemType[] = ["snapshot", "droplet", "volume", "firewall", "project", "tag"];
 const path = (t: ItemType, id: string | number) =>
@@ -18,7 +18,8 @@ for (const type of order) {
       if (last.status === 403) break; // no point retrying a missing scope
     }
     console.log(`${ok ? "deleted" : "FAILED "} ${type} ${r.id}${ok ? "" : `  (HTTP ${last.status} ${last.json?.message ?? ""})`}`);
-    if (!ok) left++;
+    if (ok) untrack(r);
+    else left++;
   }
   if (type === "droplet") await sleep(8_000); // let volumes detach before deleting them
 }
