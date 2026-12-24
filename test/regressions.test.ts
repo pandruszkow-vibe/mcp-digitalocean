@@ -40,7 +40,7 @@ describe("regressions from the 0.6.1 review", () => {
 
   test("firewall ports are checked: range, order, and present for tcp and udp", async () => {
     t = setup(() => ({ status: 202, json: {} }), { DO_MCP_MUTATION_NAME_PREFIXES: "mcp-" });
-    const create = (rule: object) => t.call("create_firewall", { name: "mcp-fw", inbound_rules: [{ sources: { addresses: ["0.0.0.0/0"] }, ...rule }] });
+    const create = (rule: object) => t.call("create_firewall", { name: "mcp-fw", block_outbound: true, inbound_rules: [{ sources: { addresses: ["0.0.0.0/0"] }, ...rule }] });
     for (const ports of ["99999", "9000-80", "0-80", "1-65536", undefined]) assert.match(text(await create({ protocol: "tcp", ports })), /Invalid arguments/, ports);
     assert.equal(t.calls.length, 0);
     for (const rule of [{ protocol: "tcp", ports: "0" }, { protocol: "udp", ports: "1-65535" }, { protocol: "tcp", ports: "22" }, { protocol: "icmp" }]) assert.equal((await create(rule)).isError, undefined);

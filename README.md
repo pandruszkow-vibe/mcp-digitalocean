@@ -56,7 +56,7 @@ It's `npm exec` and not `npx` on purpose. On npm 9 and 10.0 (Debian packages 9.2
 Or leave `DO_MCP_API_TOKEN` out of the config and export it in the shell that starts your MCP client.
 
 ## Read-only mode
-Read/write is the default. Pass `--read-only` and the server lists only the 29 read tools. The 31 that change something aren't just hidden: calling one anyway is refused before any request is made. Neither `DO_MCP_MUTATION_TAGS` nor `DO_MCP_MUTATION_NAME_PREFIXES` is needed in this mode.
+Read/write is the default. Pass `--read-only` and the server lists only the 32 read tools. The 41 that change something aren't just hidden: calling one anyway is refused before any request is made. Neither `DO_MCP_MUTATION_TAGS` nor `DO_MCP_MUTATION_NAME_PREFIXES` is needed in this mode.
 
 ```json
 "args": ["exec", "-y", "--", "git+https://github.com/pandruszkow-vibe/mcp-digitalocean.git", "--read-only"]
@@ -90,16 +90,16 @@ The record is `<namespace>.jsonl` in `DO_MCP_STATE_DIR`: one line per creation o
 ## What it can do
 | Resource | Reads | Writes |
 |---|---|---|
-| Droplets | yes | create, delete, reboot, power on/off, shutdown, resize, snapshot, rebuild from an image or snapshot |
-| Volumes | yes | create (also from a snapshot), delete, attach, detach, grow, snapshot |
-| Snapshots | yes | delete, add permitted tags |
-| Firewalls | yes | create, delete, add and remove rules, add and remove the Droplets and tags it applies to |
+| Droplets | yes, also their actions, backups and firewalls | create, delete, rename, tag, reboot, power on/off, power cycle, shutdown, resize, snapshot, rebuild from an image or snapshot, turn backups on or off or reschedule them, turn on IPv6 |
+| Volumes | yes | create (also from a snapshot), delete, tag, attach, detach, grow, snapshot |
+| Snapshots | yes | delete, tag; Droplet snapshots also: rename, copy to another region |
+| Firewalls | yes | create, rename, delete, add and remove rules, add and remove the Droplets and tags it applies to |
 | Sizes, regions, images, actions | yes | none |
 | DNS records | yes | create, change, delete, in domains listed in `DO_MCP_DNS_DOMAINS` |
 | SSH keys | yes | none |
 | Reserved IPs | yes | none |
 | Projects and their resources | yes | none |
-| Spaces (object storage) | yes: buckets, object names and contents | write and delete objects, presigned upload URLs, create and delete buckets, in permitted buckets |
+| Spaces (object storage) | yes: buckets, object names and contents | write, copy, move and delete objects, presigned upload and download URLs, create and delete buckets, in permitted buckets |
 | Account | yes | none |
 | This server's own policy | `get_mutation_policy`, `list_owned_resources` | none |
 
@@ -132,11 +132,17 @@ An agent can ask what it may touch with `get_mutation_policy`. It returns the pe
 
 **Spaces goes by bucket name.** Spaces (object storage) speaks the S3 API with its own keys, and a bucket can't be tagged, so a bucket is permitted if its name starts with a permitted prefix or it's listed in `DO_MCP_SPACES_BUCKETS`. Reads are unrestricted, like everywhere else: any bucket can be listed and any object read. Text up to 256 KiB comes back as text; anything larger or binary is described instead. Writes are text up to 1 MiB, and every object and bucket is created private. `presign_upload` hands out a URL that lets someone else upload one object, under the same rules: the bucket must be permitted, and the private ACL, content type and exact length (at most 1 MiB) are part of the signature, so an upload that sends anything else is refused by Spaces. The URL expires after 15 minutes by default, an hour at most. There's no way to make anything public or presign a download. Object keys that a URL parser would rewrite (`..`, `.`, empty segments) are refused.
 
-**Resizing respects the cost ceilings.** `resize_droplet` only accepts allowed sizes and, because DigitalOcean only resizes a powered-off Droplet, tells the agent to shut it down first instead of passing on an opaque error. `disk: true` is offered but described as permanent. `resize_volume` can only grow a volume, up to `DO_MCP_MAX_VOLUME_GB`.
+**Resizing respects the cost ceilings.** `resize_droplet` only accepts allowed sizes and, because DigitalOcean would otherwise power the Droplet off without warning, tells the agent to shut it down first. `disk: true` is offered but described as permanent. `resize_volume` can only grow a volume, up to `DO_MCP_MAX_VOLUME_GB`.
+
+**A change can't undo its own permission.** Renaming or untagging is refused if the result would no longer be permitted, so an agent can't lock itself out of what it made. Only permitted tags can be added or removed, so a protected tag can't be taken off.
+
+**Download links count as writes.** Reading is unrestricted, but `presign_download` hands an object to anyone with the link, so the bucket must be permitted. The same goes for both ends of `copy_object`.
+
+**Some defaults of the web console are missing from the API, so the tools say so.** `create_firewall` refuses a firewall that allows no outbound traffic unless `block_outbound: true` is set: the web console adds outbound rules by itself, the API doesn't, and without them a Droplet can't even use DNS. `delete_droplet` lists the volumes, snapshots and reserved IPs that stay behind and are still billed.
 
 **Things a request points at count too.** A numeric `image` on `create_droplet` or `rebuild_droplet`, a `snapshot_id` on `create_volume`, and the Droplet in `attach_volume`/`detach_volume` must each pass that same test. For attach and detach both sides are checked before anything is sent.
 
-**Snapshots can't be used to copy anything out.** The danger with snapshots isn't the snapshot, it's what it lets you build: snapshot a production Droplet into a snapshot you own, build a Droplet from it, and production's disk is in the agent's hands. So the Droplet or volume being snapshotted must be permitted, and so must any image a Droplet is built or rebuilt from. In return, permission follows the data: a snapshot is permitted while the Droplet or volume it was taken from still exists and is permitted, whatever it's called. That works without name prefixes, which matters because DigitalOcean can't tag a Droplet snapshot when it makes one. Once the source is deleted, only the snapshot's own tag or name counts, so `tag_snapshot` lets an agent tag a snapshot it wants to keep before deleting what it came from. A protected source counts against it.
+**Snapshots can't be used to copy anything out.** The danger with snapshots isn't the snapshot, it's what it lets you build: snapshot a production Droplet into a snapshot you own, build a Droplet from it, and production's disk is in the agent's hands. So the Droplet or volume being snapshotted must be permitted, and so must any image a Droplet is built or rebuilt from. In return, permission follows the data: a snapshot is permitted while the Droplet or volume it was taken from still exists and is permitted, whatever it's called. That works without name prefixes, which matters because DigitalOcean can't tag a Droplet snapshot when it makes one. Once the source is deleted, only the snapshot's own tag or name counts, so `add_tags` lets an agent tag a snapshot it wants to keep before deleting what it came from. A protected source counts against it.
 
 **Firewalls are judged by what they reach.** A firewall isn't taggable. Its `tags` and `droplet_ids` choose the Droplets it applies to, and DigitalOcean's docs confirm that a tag also covers Droplets tagged later. The rule is about exposure: no change may alter the network rules of a Droplet that isn't permitted or is protected, including Droplets reached only through a tag. Creating or deleting a firewall, or changing its rules, affects everything it applies to, so all of that must be permitted. Adding or removing targets only affects the Droplets and tags being added or removed; the firewall's other targets keep exactly the rules they had. So an agent can attach its own Droplet to anyone's firewall, or take it off one that also covers production, but can't add or remove a production Droplet, and can't change the rules of a firewall that covers production. A firewall's own name never gets it past that. The name matters in one case only: a firewall that applies to nothing affects nobody yet, but whoever attaches it later gets its rules, so creating, deleting or editing an empty firewall needs a permitted name prefix. DigitalOcean's limits of 10 Droplets and 5 tags per firewall are checked up front.
 
@@ -161,7 +167,8 @@ Create a custom-scope token and grant only what you use. DigitalOcean scopes can
 
 * Read: `account:read`, `droplet:read`, `block_storage:read`, `snapshot:read`, `block_storage_snapshot:read`, `image:read`, `firewall:read`, `domain:read`, `ssh_key:read`, `reserved_ip:read`, `project:read`, `tag:read`
 * Read, for picking sizes, regions and images and following actions: `sizes:read`, `regions:read`, `actions:read`
-* Write, only what you need: `droplet:create`, `droplet:delete`, `droplet:update` (power actions, snapshots, rebuilds and resizes), `block_storage:create`, `block_storage:delete`, `block_storage_action:create` (attach, detach and grow), `block_storage_snapshot:create` (volume snapshots), `snapshot:delete`, `image:delete`, `firewall:create`, `firewall:update` (rules and targets), `firewall:delete`, `domain:create`, `domain:update`, `domain:delete` (DNS records; Spaces doesn't use the API token at all), `tag:create` (applying tags on create, and `tag_snapshot`)
+* Write, only what you need: `droplet:create`, `droplet:delete`, `droplet:update` (power actions, snapshots, rebuilds and resizes), `block_storage:create`, `block_storage:delete`, `block_storage_action:create` (attach, detach and grow), `block_storage_snapshot:create` (volume snapshots), `snapshot:delete`, `image:delete`, `firewall:create`, `firewall:update` (rules and targets), `firewall:delete`, `domain:create`, `domain:update`, `domain:delete` (DNS records; Spaces doesn't use the API token at all), `tag:create` (applying tags on create, and `add_tags`)
+* Not confirmed: renaming snapshots and copying them between regions probably needs `image:update`, and `remove_tags` probably needs `tag:delete`. A missing scope shows up as a 403 from DigitalOcean.
 
 Don't grant database, Kubernetes, load balancer, VPC or app scopes. Nothing here needs them.
 
@@ -193,7 +200,7 @@ To point an MCP client at your clone instead of GitHub, use `"command": "node"` 
 
 ## Tests
 ```sh
-npm test          # 234 offline tests: a mocked API, plus the real CLI run over stdio
+npm test          # 258 offline tests: a mocked API, plus the real CLI run over stdio
 npm run check     # typecheck src and tests
 ```
 
@@ -221,9 +228,10 @@ npm run live:cleanup    # delete it (needs delete scopes)
 I tested this live with a limited-scope key on Linux. Reads, tagged creates, volume attach/detach and the refusals worked. This is what I couldn't check:
 
 - [ ] **Any firewall write succeeding.** The key had no firewall scope, so `create_firewall`, `delete_firewall`, `add_firewall_rules`, `remove_firewall_rules`, `add_firewall_targets` and `remove_firewall_targets` have only been run against a mocked API. That includes whether DigitalOcean accepts the rule shape I send and the DELETE-with-a-body calls for removing rules and targets. The assumption the gate rests on, that a firewall's `tags` and `droplet_ids` choose the Droplets it applies to, is confirmed by DigitalOcean's docs, not by a live run.
-- [ ] **The snapshot, rebuild and resize tools** (`snapshot_droplet`, `snapshot_volume`, `rebuild_droplet`, `tag_snapshot`, `resize_droplet`, `resize_volume`), and snapshot provenance through `resource_id`, and `get_action`, `list_sizes`, `list_regions`, `list_images`. Offline tests only. The request shapes come from DigitalOcean's OpenAPI spec.
+- [ ] **The snapshot, rebuild and resize tools** (`snapshot_droplet`, `snapshot_volume`, `rebuild_droplet`, `add_tags`, `remove_tags`, `resize_droplet`, `resize_volume`), and snapshot provenance through `resource_id`, and `get_action`, `list_sizes`, `list_regions`, `list_images`. Offline tests only. The request shapes come from DigitalOcean's OpenAPI spec.
 - [ ] **DNS record writes** (`create_domain_record`, `update_domain_record`, `delete_domain_record`). Offline tests only; the request shapes, including PATCH for updates, come from DigitalOcean's spec. That goes for the final dot too: DigitalOcean refuses hostnames in record data without one, going by user reports of the error, so the server adds it.
 - [ ] **Spaces against real Spaces**, including whether Spaces enforces the signed length and ACL on a presigned upload the way S3 does. Offline tests only. The request signer reproduces AWS's published Signature V4 example, and that's a permanent test, but no request has reached `digitaloceanspaces.com`.
+- [ ] **Everything added in 0.8.0**: renames, `power_cycle_droplet`, `enable_droplet_ipv6`, `set_droplet_backups`, `copy_snapshot_to_region`, `presign_download`, `copy_object`, and what `delete_droplet` leaves behind. Offline tests only. The endpoints and bodies were checked against DigitalOcean's own Python and Go clients. `rename_firewall` replaces the whole firewall, because the API has no other way.
 - [ ] **Isolation mode against a real account.** Offline tests only, including restarts and concurrent processes. The bucket check relies on Spaces answering 404 for a free name.
 - [ ] **Protected tags against a real account**, including the Droplet listing by tag that guards firewalls. Offline tests only.
 - [ ] `list_firewalls`, `get_firewall`, `list_reserved_ips`, `get_reserved_ip` returning data. I only saw the 403 passed through.

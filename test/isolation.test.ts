@@ -136,7 +136,7 @@ describe("isolation mode", () => {
   });
 
   test("an owned firewall is writable, but owning it gives no say over someone else's Droplet", async () => {
-    await allowed("create_firewall", { name: "web", inbound_rules: RULE });
+    await allowed("create_firewall", { name: "web", inbound_rules: RULE, block_outbound: true });
     await allowed("add_firewall_rules", { id: F, inbound_rules: RULE });
     await refused("add_firewall_targets", { id: F, droplet_ids: [5] });
     overrides[`GET /v2/firewalls/${F}`] = { json: { firewall: { name: "web", tags: [], droplet_ids: [5] } } };

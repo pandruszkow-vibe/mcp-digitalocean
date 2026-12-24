@@ -39,6 +39,10 @@ export class DoApi {
     return this.request<T>("POST", apiPath, undefined, body);
   }
 
+  put<T>(apiPath: string, body: unknown): Promise<T> {
+    return this.request<T>("PUT", apiPath, undefined, body);
+  }
+
   patch<T>(apiPath: string, body: unknown): Promise<T> {
     return this.request<T>("PATCH", apiPath, undefined, body);
   }

@@ -38,7 +38,7 @@ export const err = (message: string): ToolResult => text(message, true);
  * identifying fields of VALIDATED arguments are logged, JSON-quoted so a value can't forge a line; never user_data,
  * rules or anything else in the body.
  */
-const AUDIT_KEYS = ["id", "droplet_id", "domain", "record_id", "bucket", "key", "region", "type", "name", "image", "snapshot_id", "size", "size_gigabytes", "droplet_ids", "tags"] as const;
+const AUDIT_KEYS = ["resource_type", "id", "droplet_id", "domain", "record_id", "bucket", "key", "to_bucket", "to_key", "region", "type", "name", "image", "snapshot_id", "size", "size_gigabytes", "droplet_ids", "tags"] as const;
 function auditTarget(args: unknown): string {
   if (!args || typeof args !== "object") return "";
   const parts: string[] = [];

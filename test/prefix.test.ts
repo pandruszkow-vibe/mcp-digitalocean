@@ -204,7 +204,7 @@ describe("firewalls are gated on what they select, never on their own name", () 
   });
   test("create: selecting droplets that are permitted by NAME is fine, whatever the firewall is called", async () => {
     t = setup(router, BOTH);
-    assert.equal((await t.call("create_firewall", { name: "random", inbound_rules: [rule], droplet_ids: [1, 2] })).isError, undefined);
+    assert.equal((await t.call("create_firewall", { name: "random", inbound_rules: [rule], droplet_ids: [1, 2], block_outbound: true })).isError, undefined);
   });
   test("delete: prefixed firewall that selects a foreign tag is refused", async () => {
     t = setup(router, BOTH);

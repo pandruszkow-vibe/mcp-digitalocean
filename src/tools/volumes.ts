@@ -37,12 +37,12 @@ export const tools = [
       "Create a block storage volume. It needs at least one permitted tag, or (if the operator allows name prefixes) a name starting with a permitted prefix; in a namespace it needs neither. " +
       "Every tag in `tags` must be permitted, the size must be within this server's limit, and a `snapshot_id` (restore from snapshot) must itself be permitted.",
     schema: z.strictObject({
-      name: volumeName,
+      name: volumeName.regex(/^[a-z]/, "must start with a letter"),
       region: s.regionSlug,
       size_gigabytes: gigabytes.describe("Size in GiB"),
       tags: s.tagList.optional().describe("Every tag must be a permitted mutation tag"),
       description: z.string().max(1000).optional(),
-      filesystem_type: z.enum(["ext4", "xfs"]).optional(),
+      filesystem_type: z.enum(["ext4", "xfs"]).optional().describe("Format the new volume with this. Without it the volume is blank (unless it comes from a snapshot) and must be formatted on the Droplet before use."),
       snapshot_id: s.uuid("Volume snapshot to restore from (must be permitted)").optional(),
     }),
     async run(a, ctx) {

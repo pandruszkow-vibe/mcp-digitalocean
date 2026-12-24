@@ -1,6 +1,6 @@
 {
   "name": "mcp-digitalocean",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "MCP server for DigitalOcean with tag-gated mutations",
   "license": "CC0-1.0",
   "repository": {

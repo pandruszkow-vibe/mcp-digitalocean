@@ -7,8 +7,10 @@ import { assertMayMutate, mutationVerdict, protectedTagOf } from "./policy.js";
 import { UUID_RE } from "./schemas.js";
 import type { ToolContext } from "./tools/types.js";
 
+/** What a rename or an untagging would turn a resource into. It must still be permitted, or the change is refused. */
+type Change = (r: Tagged) => Tagged;
 type Tagged = { tags?: string[] | null; name?: unknown };
-export type Droplet = Tagged & { status?: unknown };
+export type Droplet = Tagged & { status?: unknown; features?: unknown };
 export type Snapshot = Tagged & { resource_id?: unknown; resource_type?: unknown };
 
 function unwrap<T extends Tagged>(resp: unknown, key: string, desc: string): T {
@@ -31,22 +33,36 @@ export async function adoptSnapshots(ctx: ToolContext, kind: "droplet" | "volume
   }
 }
 
-export async function requireDroplet(ctx: ToolContext, id: number): Promise<Droplet> {
+/** What DigitalOcean keeps, and keeps billing, when a Droplet is deleted. Undefined if it can't be determined. */
+export async function leftBehind(ctx: ToolContext, id: number): Promise<Record<string, unknown[]> | undefined> {
+  try {
+    const resp = await ctx.api.get<Record<string, unknown>>(path`/droplets/${id}/destroy_with_associated_resources`);
+    const kinds = ["volumes", "snapshots", "volume_snapshots", "reserved_ips"];
+    if (!resp || !kinds.some(k => Array.isArray(resp[k]))) return undefined;
+    return Object.fromEntries(kinds.flatMap(k => (Array.isArray(resp[k]) && resp[k].length > 0 ? [[k, resp[k] as unknown[]]] : [])));
+  } catch {
+    return undefined;
+  }
+}
+
+export async function requireDroplet(ctx: ToolContext, id: number, change?: Change): Promise<Droplet> {
   const droplet = unwrap<Droplet>(await ctx.api.get(path`/droplets/${id}`), "droplet", `Droplet ${id}`);
   assertMayMutate(droplet, ctx.config, `Droplet ${id}`, ctx.owned.has("droplet", id));
+  if (change) assertMayMutate({ ...droplet, ...change(droplet) }, ctx.config, `Droplet ${id} after this change`, ctx.owned.has("droplet", id));
   return droplet;
 }
 
-export async function requireVolume(ctx: ToolContext, id: string): Promise<{ region?: string }> {
+export async function requireVolume(ctx: ToolContext, id: string, change?: Change): Promise<{ region?: string }> {
   const volume = unwrap<Tagged & { region?: { slug?: string } }>(await ctx.api.get(path`/volumes/${id}`), "volume", `Volume ${id}`);
   assertMayMutate(volume, ctx.config, `Volume ${id}`, ctx.owned.has("volume", id));
+  if (change) assertMayMutate({ ...volume, ...change(volume) }, ctx.config, `Volume ${id} after this change`, ctx.owned.has("volume", id));
   return { region: typeof volume.region?.slug === "string" ? volume.region.slug : undefined };
 }
 
 /**
  * Provenance. A snapshot holds a copy of the Droplet or volume it was taken from, so it is also yours while that
  * source still exists and is permitted (and not protected). That is what makes snapshots usable without name
- * prefixes. Once the source is gone, only the snapshot's own tag or name counts, which is what tag_snapshot is for.
+ * prefixes. Once the source is gone, only the snapshot's own tag or name counts, which is what add_tags is for.
  */
 async function assertSnapshotPermitted(ctx: ToolContext, id: string | number, snap: Snapshot, desc: string): Promise<void> {
   const own = mutationVerdict(snap, ctx.config, desc, ctx.owned.has("snapshot", id));
@@ -74,9 +90,10 @@ async function assertSnapshotPermitted(ctx: ToolContext, id: string | number, sn
   throw new ToolError(`${own.reason}. It was taken from ${source.kind} ${rid}, which ${v.protectedBy !== undefined ? `is protected by the tag "${v.protectedBy}"` : "isn't permitted either"}.`);
 }
 
-export async function requireSnapshot(ctx: ToolContext, id: string): Promise<Snapshot> {
+export async function requireSnapshot(ctx: ToolContext, id: string, change?: Change): Promise<Snapshot> {
   const snap = unwrap<Snapshot>(await ctx.api.get(path`/snapshots/${id}`), "snapshot", `Snapshot ${id}`);
   await assertSnapshotPermitted(ctx, id, snap, `Snapshot ${id}`);
+  if (change) await assertSnapshotPermitted(ctx, id, { ...snap, ...change(snap) }, `Snapshot ${id} after this change`);
   return snap;
 }
 

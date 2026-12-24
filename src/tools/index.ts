@@ -5,11 +5,12 @@ import { tools as info } from "./info.js";
 import { tools as droplets } from "./droplets.js";
 import { tools as volumes } from "./volumes.js";
 import { tools as snapshots } from "./snapshots.js";
+import { tools as tags } from "./tags.js";
 import { tools as firewalls } from "./firewalls.js";
 import { tools as domains } from "./domains.js";
 import { tools as spaces } from "./spaces.js";
 
-const defs: ToolDef[] = [info, droplets, volumes, snapshots, firewalls, domains, spaces].flat();
+const defs: ToolDef[] = [info, droplets, volumes, snapshots, tags, firewalls, domains, spaces].flat();
 
 const byName = new Map<string, ToolDef>();
 for (const d of defs) {

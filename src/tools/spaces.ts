@@ -111,6 +111,47 @@ export const tools = [
   }),
 
   defineTool({
+    name: "presign_download",
+    description:
+      `Make a time-limited URL with which anyone who has it can download one object, without credentials. Unlike get_object this hands the object to others, so ${GATE} ` +
+      "Any size and type. It isn't checked that the object exists. The URL can't be revoked, so keep expires_in short (default 3600 seconds, at most 7 days).",
+    schema: z.strictObject({ bucket, key, region, expires_in: z.number().int().min(60).max(604_800).default(3600).describe("Seconds until the URL stops working") }),
+    run: (a, ctx) => {
+      const { api, region } = writable(ctx, a);
+      return api.presignGet(region, a.bucket, a.key, a.expires_in);
+    },
+  }),
+
+  defineTool({
+    name: "copy_object",
+    description:
+      `Copy an object, or move or rename it with move: true, replacing any object already at the destination. Any type, up to 5 GB, within one region. Both buckets must be permitted. ${GATE}`,
+    schema: z.strictObject({
+      bucket,
+      key,
+      region,
+      to_bucket: bucket.optional().describe("Destination bucket. Default: the same bucket."),
+      to_key: key.describe("Destination key"),
+      move: z.boolean().optional().describe("Delete the original once the copy is confirmed"),
+    }),
+    async run(a, ctx) {
+      const { api, region } = writable(ctx, a);
+      const to = { bucket: a.to_bucket ?? a.bucket, key: a.to_key };
+      writable(ctx, { bucket: to.bucket, region });
+      if (to.bucket === a.bucket && to.key === a.key) throw new ToolError("The source and the destination are the same object");
+      const copy = await api.copyObject(region, { bucket: a.bucket, key: a.key }, to);
+      if (!a.move) return copy;
+      try {
+        await api.deleteObject(region, a.bucket, a.key);
+      } catch (e) {
+        if (e instanceof ToolError) throw new ToolError(`The object was copied, but deleting the original then failed: ${e.message}`);
+        throw e;
+      }
+      return { ...copy, moved_from: { bucket: a.bucket, key: a.key } };
+    },
+  }),
+
+  defineTool({
     name: "delete_object",
     description: `Delete an object. ${GATE}`,
     schema: z.strictObject({ bucket, key, region }),
@@ -138,7 +179,7 @@ export const tools = [
 
   defineTool({
     name: "delete_bucket",
-    description: `Delete a bucket. It must be empty: delete its objects first. ${GATE}`,
+    description: `Delete a bucket, immediately and permanently (the web console allows two weeks to cancel; this does not). It must be empty: delete its objects first. ${GATE}`,
     schema: z.strictObject({ bucket, region }),
     async run(a, ctx) {
       const { api, region } = writable(ctx, a);

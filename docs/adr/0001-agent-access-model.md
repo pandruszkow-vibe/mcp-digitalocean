@@ -40,7 +40,7 @@ A firewall can't be tagged. Its `tags` and `droplet_ids` select the Droplets it 
 - A firewall that covers nothing affects nobody yet, but whoever attaches it later gets its rules, so creating, deleting or editing an empty firewall requires a permitted name prefix. Otherwise a firewall's own name never counts.
 
 ### 6. Snapshots: permission follows the data
-The danger is building from a copy of production, so the source of a snapshot must be permitted, and so must any image a Droplet is built or rebuilt from. A snapshot is also permitted while the Droplet or volume it came from (`resource_id`) exists and is permitted. That makes snapshots usable without prefixes, because Droplet snapshots can't be tagged at creation. `tag_snapshot` keeps a snapshot yours after its source is deleted.
+The danger is building from a copy of production, so the source of a snapshot must be permitted, and so must any image a Droplet is built or rebuilt from. A snapshot is also permitted while the Droplet or volume it came from (`resource_id`) exists and is permitted. That makes snapshots usable without prefixes, because Droplet snapshots can't be tagged at creation. `add_tags` keeps a snapshot yours after its source is deleted.
 
 ### 7. DNS and Spaces have their own allow-lists
 - **DNS.** Domains can't be tagged, so `DO_MCP_DNS_DOMAINS` is the gate. The domain's own SOA and apex NS records are always refused. Zones are not created or deleted. Records are validated per type before sending.

@@ -13,7 +13,7 @@ const IMAGE = process.env.LIVE_IMAGE ?? "ubuntu-24-04-x64";
 const PERMITTED = "mcpdo-livetest"; // the tag the server under test is allowed to mutate
 const FOREIGN = "mcpdo-prod"; //      stands in for "production": a tag the server is NOT configured with
 const READONLY = process.argv.includes("--read-only");
-const WRITE_TOOLS = ["create_droplet", "delete_droplet", "reboot_droplet", "power_on_droplet", "power_off_droplet", "shutdown_droplet", "snapshot_droplet", "rebuild_droplet", "create_volume", "delete_volume", "attach_volume", "detach_volume", "snapshot_volume", "delete_snapshot", "tag_snapshot", "create_domain_record", "update_domain_record", "delete_domain_record", "put_object", "presign_upload", "delete_object", "create_bucket", "delete_bucket", "resize_droplet", "resize_volume", "create_firewall", "delete_firewall", "add_firewall_rules", "remove_firewall_rules", "add_firewall_targets", "remove_firewall_targets"];
+const WRITE_TOOLS = ["create_droplet", "delete_droplet", "reboot_droplet", "power_on_droplet", "power_off_droplet", "shutdown_droplet", "snapshot_droplet", "rebuild_droplet", "create_volume", "delete_volume", "attach_volume", "detach_volume", "snapshot_volume", "delete_snapshot", "add_tags", "remove_tags", "rename_droplet", "power_cycle_droplet", "enable_droplet_ipv6", "set_droplet_backups", "rename_snapshot", "copy_snapshot_to_region", "rename_firewall", "presign_download", "copy_object", "create_domain_record", "update_domain_record", "delete_domain_record", "put_object", "presign_upload", "delete_object", "create_bucket", "delete_bucket", "resize_droplet", "resize_volume", "create_firewall", "delete_firewall", "add_firewall_rules", "remove_firewall_rules", "add_firewall_targets", "remove_firewall_targets"];
 const DENIED = /\b403\b|not authorized|Forbidden/i;
 const passedGate = (r: CallResult) => !/Mutation rejected|Invalid arguments|Internal error/.test(r.text);
 
@@ -68,7 +68,7 @@ try {
   }
 
   if (READONLY) {
-    check("--read-only: only read tools are listed", names.length === 29 && names.every(n => /^(list|get)_/.test(n)), `${names.length} tools`);
+    check("--read-only: only read tools are listed", names.length === 32 && names.every(n => /^(list|get)_/.test(n)), `${names.length} tools`);
     for (const tool of WRITE_TOOLS) check(`--read-only: ${tool} is refused`, (x = await call(tool, {})).isError && /not available in read-only mode/.test(x.text), x.text);
     for (const what of ["tagged creates, lifecycle, volumes, snapshots, firewalls, deletes", "gate refusals (they need the write tools)"]) skip(what, "--read-only");
   } else {
@@ -212,7 +212,7 @@ async function full() {
   } else skip("snapshot refusals against a real victim", "no foreign-tagged snapshot could be created");
 
   // firewalls
-  x = await call("create_firewall", { name: "mcpdo-fw", inbound_rules: [sshRule()], tags: [PERMITTED] });
+  x = await call("create_firewall", { name: "mcpdo-fw", inbound_rules: [sshRule()], block_outbound: true, tags: [PERMITTED] });
   if (x.isError && DENIED.test(x.text)) skip("create_firewall / delete_firewall with permitted selectors", "token lacks firewall scopes; the selector semantics are still unverified against a live firewall");
   else if (check("create_firewall (permitted selector) accepted", !x.isError, x.text.slice(0, 120))) {
     const id: string = x.json.firewall.id;

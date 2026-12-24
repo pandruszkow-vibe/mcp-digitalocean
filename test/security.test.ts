@@ -215,7 +215,7 @@ describe("H4: firewalls gate on what they select", () => {
   });
   test("create: permitted selectors OK, body built explicitly", async () => {
     t = setup(router);
-    const r = await t.call("create_firewall", { name: "fw", inbound_rules: [rule], tags: TAGGED, droplet_ids: [1] });
+    const r = await t.call("create_firewall", { name: "fw", inbound_rules: [rule], tags: TAGGED, droplet_ids: [1], block_outbound: true });
     assert.equal(r.isError, undefined);
     assert.deepEqual(t.mutations()[0]!.body, { name: "fw", inbound_rules: [rule], tags: TAGGED, droplet_ids: [1] });
   });

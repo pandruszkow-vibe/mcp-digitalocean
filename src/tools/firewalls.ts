@@ -62,18 +62,27 @@ const hasRules = (a: { inbound_rules?: unknown[]; outbound_rules?: unknown[] }) 
 
 /** mine: this server's namespace owns it, or will once it is created. */
 type Selection = { name: string; tags: string[]; droplet_ids: number[]; mine: boolean };
+type Rules = { inbound_rules: unknown[]; outbound_rules: unknown[] };
+const firewallName = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9.-]{0,254}$/, "letters, digits, '.' and '-' only");
 
-async function getFirewall(ctx: ToolContext, id: string): Promise<Selection> {
-  const resp = await ctx.api.get<{ firewall?: { name?: unknown; tags?: unknown; droplet_ids?: unknown } }>(path`/firewalls/${id}`);
+async function getFirewall(ctx: ToolContext, id: string): Promise<Selection & Rules> {
+  const resp = await ctx.api.get<{ firewall?: { name?: unknown; tags?: unknown; droplet_ids?: unknown; inbound_rules?: unknown; outbound_rules?: unknown } }>(path`/firewalls/${id}`);
   const fw = resp?.firewall;
   if (!fw || typeof fw !== "object") throw new ToolError(`Unexpected API response while checking Firewall ${id}`);
   // null or absent means none. Anything else unexpected must not read as "applies to nothing".
-  const items = <T>(v: unknown, type: "string" | "number"): T[] => {
+  const items = <T>(v: unknown, type: "string" | "number" | "object"): T[] => {
     if (v == null) return [];
     if (!Array.isArray(v) || !v.every(x => typeof x === type)) throw new ToolError(`Unexpected API response while checking Firewall ${id}`);
     return v as T[];
   };
-  return { name: typeof fw.name === "string" ? fw.name : "", tags: items<string>(fw.tags, "string"), droplet_ids: items<number>(fw.droplet_ids, "number"), mine: ctx.owned.has("firewall", id) };
+  return {
+    name: typeof fw.name === "string" ? fw.name : "",
+    tags: items<string>(fw.tags, "string"),
+    droplet_ids: items<number>(fw.droplet_ids, "number"),
+    inbound_rules: items<unknown>(fw.inbound_rules, "object"),
+    outbound_rules: items<unknown>(fw.outbound_rules, "object"),
+    mine: ctx.owned.has("firewall", id),
+  };
 }
 
 /** Every Droplet these targets reach must be permitted and unprotected: tags must be permitted tags, Droplets permitted. */
@@ -124,20 +133,38 @@ export const tools = [
     description:
       "Create a firewall. In DigitalOcean a firewall applies to the Droplets selected by `tags` and `droplet_ids` (at most 5 tags and 10 Droplets). " +
       INVARIANT +
-      " So you can create an empty firewall with a prefixed name and attach Droplets later. At least one rule is required.",
+      " So you can create an empty firewall with a prefixed name and attach Droplets later. At least one rule is required. " +
+      "Whatever no rule allows is blocked, in both directions, so a firewall normally needs outbound rules too (DNS, package updates, web requests): " +
+      "to allow all outbound traffic, give tcp and udp with ports '0' and icmp, each to 0.0.0.0/0 and ::/0. Without an inbound rule for port 22, SSH is blocked.",
     schema: z
       .strictObject({
-        name: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9.-]{0,254}$/, "letters, digits, '.' and '-' only"),
+        name: firewallName,
         ...ruleLists,
         tags: selectorTags.optional().describe("Apply to Droplets carrying these tags; each must be a permitted mutation tag"),
         droplet_ids: dropletIds.optional().describe("Apply to these Droplets; each must be permitted"),
+        block_outbound: z.boolean().optional().describe("Set true to create a firewall that allows no outbound traffic at all"),
       })
       .refine(hasRules, "at least one inbound or outbound rule is required"),
-    async run(a, ctx) {
+    async run({ block_outbound, ...a }, ctx) {
       await assertFirewallState(ctx, { name: a.name, tags: a.tags ?? [], droplet_ids: a.droplet_ids ?? [], mine: ctx.owned.namespace !== undefined }, "the new firewall");
+      if (!block_outbound && !a.outbound_rules?.some(r => r.action !== "deny")) {
+        throw new ToolError("This firewall has no rule that allows outbound traffic, so its Droplets couldn't reach anything, not even DNS. Add outbound_rules, or set block_outbound: true if that's intended.");
+      }
       const resp = await ctx.api.post<{ firewall?: { id?: unknown } }>("/firewalls", a); // strict schema: `a` holds only the fields above
       ctx.owned.add("firewall", resp?.firewall?.id, a.name);
       return resp;
+    },
+  }),
+
+  defineTool({
+    name: "rename_firewall",
+    description: "Rename a firewall; its rules and targets stay as they are. " + INVARIANT + " That must still hold under the new name.",
+    schema: z.strictObject({ id: firewallId, name: firewallName }),
+    async run({ id, name }, ctx) {
+      const { mine, ...fw } = await getFirewall(ctx, id);
+      await assertFirewallState(ctx, { ...fw, mine }, `Firewall ${id}`);
+      await assertFirewallState(ctx, { ...fw, mine, name }, `Firewall ${id} after this change`);
+      return ctx.api.put(path`/firewalls/${id}`, { ...fw, name }); // the API replaces the whole firewall, so send all of it back
     },
   }),
 
@@ -166,7 +193,7 @@ export const tools = [
 
   defineTool({
     name: "remove_firewall_rules",
-    description: "Remove inbound and/or outbound rules from a firewall. Each rule must match an existing rule exactly. " + INVARIANT,
+    description: "Remove inbound and/or outbound rules from a firewall. Each rule must match an existing rule exactly. Without any outbound rule left, all outbound traffic is blocked. " + INVARIANT,
     schema: z.strictObject({ id: firewallId, ...ruleLists }).refine(hasRules, "give at least one inbound or outbound rule"),
     async run({ id, ...rules }, ctx) {
       await assertFirewallState(ctx, await getFirewall(ctx, id), `Firewall ${id}`);

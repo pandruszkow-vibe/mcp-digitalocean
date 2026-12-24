@@ -121,6 +121,24 @@ export class SpacesApi {
     };
   }
 
+  /** A presigned GET URL: whoever holds it can download this one object until it expires. */
+  async presignGet(region: string, bucket: string, key: string, expiresIn: number) {
+    const target = url(region, bucket, key, { "X-Amz-Expires": expiresIn });
+    const signed = await new AwsV4Signer({ method: "GET", url: target, accessKeyId: this.accessKeyId, secretAccessKey: this.secretAccessKey, service: "s3", region, signQuery: true }).sign();
+    return { url: signed.url.toString(), method: "GET", expires_at: new Date(Date.now() + expiresIn * 1000).toISOString() };
+  }
+
+  /** Copy inside one region, keeping the content type. The copy is private, like everything written here. */
+  async copyObject(region: string, from: { bucket: string; key: string }, to: { bucket: string; key: string }) {
+    const source = new URL(url(region, from.bucket, from.key)).pathname;
+    const response = await this.call("PUT", region, url(region, to.bucket, to.key), { "x-amz-copy-source": source, "x-amz-acl": "private" });
+    // S3 can answer 200 and still report a failure in the body, so only an ETag counts as success.
+    const xml = await readText(SERVICE, "PUT", response, MAX_XML_BYTES);
+    const etag = field(xml, "ETag");
+    if (!etag) throw new ToolError(`Spaces didn't confirm the copy${field(xml, "Code") ? ": " + field(xml, "Code") : ""}${maybeDone("PUT")}`);
+    return { bucket: to.bucket, key: to.key, etag };
+  }
+
   async deleteObject(region: string, bucket: string, key: string) {
     await this.call("DELETE", region, url(region, bucket, key));
     return { deleted: true, bucket, key };

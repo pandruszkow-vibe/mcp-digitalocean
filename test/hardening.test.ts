@@ -161,7 +161,7 @@ describe("firewalls: no change may alter the rules of a Droplet that isn't permi
   });
   test("create_firewall: an empty firewall needs a prefixed name; DigitalOcean's limits are enforced", async () => {
     t = setup(router, BOTH);
-    assert.equal((await t.call("create_firewall", { name: "mcp-edge", inbound_rules: [rule] })).isError, undefined);
+    assert.equal((await t.call("create_firewall", { name: "mcp-edge", inbound_rules: [rule], block_outbound: true })).isError, undefined);
     assert.deepEqual(t.mutations()[0]!.body, { name: "mcp-edge", inbound_rules: [rule] });
     assert.match(text(await t.call("create_firewall", { name: "edge", inbound_rules: [rule] })), /cannot be verified/);
     assert.match(text(await t.call("create_firewall", { name: "mcp-x", inbound_rules: [rule], droplet_ids: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11] })), /Invalid arguments/);
@@ -354,16 +354,16 @@ describe("snapshot provenance: a snapshot is ours while the Droplet or volume it
     t = setup(router, TAGS);
     assert.equal((await t.call("create_volume", { name: "v", region: "nyc3", size_gigabytes: 1, tags: ["ai-managed"], snapshot_id: SNAP_VOL })).isError, undefined);
   });
-  test("tag_snapshot keeps a snapshot ours after its source goes, and creates a missing tag first", async () => {
+  test("add_tags keeps a snapshot ours after its source goes, and creates a missing tag first", async () => {
     t = setup(router, { DO_MCP_MUTATION_TAGS: "ai-managed,keep-me" });
-    assert.equal((await t.call("tag_snapshot", { id: SNAP_OURS, tags: ["ai-managed"] })).isError, undefined);
-    assert.equal((await t.call("tag_snapshot", { id: SNAP_VOL, tags: ["keep-me"] })).isError, undefined);
+    assert.equal((await t.call("add_tags", { resource_type: "snapshot", id: SNAP_OURS, tags: ["ai-managed"] })).isError, undefined);
+    assert.equal((await t.call("add_tags", { resource_type: "snapshot", id: SNAP_VOL, tags: ["keep-me"] })).isError, undefined);
     assert.deepEqual(muts(), ["POST /v2/tags/ai-managed/resources", "POST /v2/tags/keep-me/resources", "POST /v2/tags", "POST /v2/tags/keep-me/resources"]);
     assert.deepEqual(t.mutations()[0]!.body, { resources: [{ resource_id: SNAP_OURS, resource_type: "image" }] });
     assert.deepEqual(t.mutations()[1]!.body, { resources: [{ resource_id: SNAP_VOL, resource_type: "volume_snapshot" }] });
     assert.deepEqual(t.mutations()[2]!.body, { name: "keep-me" });
-    assert.match(text(await t.call("tag_snapshot", { id: SNAP_OURS, tags: ["prod"] })), /not permitted: \[prod\]/);
-    assert.match(text(await t.call("tag_snapshot", { id: SNAP_PROD, tags: ["ai-managed"] })), /taken from Droplet 2/);
+    assert.match(text(await t.call("add_tags", { resource_type: "snapshot", id: SNAP_OURS, tags: ["prod"] })), /not permitted: \[prod\]/);
+    assert.match(text(await t.call("add_tags", { resource_type: "snapshot", id: SNAP_PROD, tags: ["ai-managed"] })), /taken from Droplet 2/);
     assert.equal(t.mutations().length, 4);
   });
 });
@@ -371,7 +371,7 @@ describe("snapshot provenance: a snapshot is ours while the Droplet or volume it
 describe("resize, under the cost ceilings", () => {
   test("resize_droplet: permitted Droplet, allowed size, powered off; otherwise it says what to do", async () => {
     t = setup(router, { ...TAGS, DO_MCP_ALLOWED_SIZES: "s-1vcpu-1gb,s-2vcpu-2gb" });
-    assert.match(text(await t.call("resize_droplet", { id: 1, size: "s-2vcpu-2gb" })), /Droplet 1 is active, and DigitalOcean only resizes a powered-off Droplet\. Shut it down/);
+    assert.match(text(await t.call("resize_droplet", { id: 1, size: "s-2vcpu-2gb" })), /Droplet 1 is active, and resizing would power it off without warning\. Shut it down/);
     assert.match(text(await t.call("resize_droplet", { id: 6, size: "gpu-h100x8-640gb" })), /size gpu-h100x8-640gb is not allowed here/);
     assert.match(text(await t.call("resize_droplet", { id: 2, size: "s-2vcpu-2gb" })), /Droplet 2 has no permitted tags/);
     assert.equal(t.mutations().length, 0);
