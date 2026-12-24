@@ -1,11 +1,11 @@
 # Handover notes
 
-State as of 2026-12-24, version 0.6.1. The design and the reasons behind it are in `docs/adr/0001-agent-access-model.md`; this file covers how to pick the work up.
+State as of 2026-12-24, version 0.7.0. The design and the reasons behind it are in `docs/adr/`; this file covers how to pick the work up.
 
 ## Where things are
-- **Code.** The repository lives at `pandruszkow-vibe/mcp-digitalocean` (moved from `pandruszkow/mcp-digitalocean`, which redirects for now). 0.6.0 is merged into `main` (PR #2). The 0.6.1 fixes and the docs for the move are on the branch `claude/stoic-lovelace-l552j2`, which can be deleted once that's merged.
-- **Tools.** 59 in total: 28 read, 31 write. Read-only mode lists only the 28.
-- **Tests.** 216 offline tests pass (`npm test`), and the typecheck is clean (`npm run check`). They cover every security rule, the real CLI over stdio, and a check of the Spaces signer against AWS's published Signature V4 example.
+- **Code.** The repository lives at `pandruszkow-vibe/mcp-digitalocean` (moved from `pandruszkow/mcp-digitalocean`, which redirects for now). 0.6.0 is merged into `main` (PR #2). The 0.6.1 fixes, isolation mode (0.7.0) and the docs for the move are on the branch `claude/stoic-lovelace-l552j2`, which can be deleted once that's merged.
+- **Tools.** 60 in total: 29 read, 31 write. Read-only mode lists only the 29.
+- **Tests.** 234 offline tests pass (`npm test`), and the typecheck is clean (`npm run check`). They cover every security rule, the real CLI over stdio, and a check of the Spaces signer against AWS's published Signature V4 example.
 - **Dependencies.** `@modelcontextprotocol/sdk`, `zod`, `aws4fetch` (only its signer is used), plus dev tools. `npm audit` is clean.
 - **Running it.** Claude Desktop runs it with `"command": "npm", "args": ["exec", "-y", "--", "git+https://github.com/pandruszkow-vibe/mcp-digitalocean.git"]`. That tracks `main`. Desktop configs that still use the old `pandruszkow/` URL work through GitHub's redirect, but should be switched: the redirect stops if a new repository is ever created under the old name.
 
@@ -25,7 +25,7 @@ To add a tool:
 ## What has and hasn't been tested live
 - **Live, with a limited-scope key.** Reads, tagged Droplet and volume creation, `user_data`, the pinned VPC (default VPC only), attach and detach, and every refusal against real victim resources. The key has been revoked and the test resources removed.
 - **Live, by the owner.** Launching through `npm exec` in Claude Desktop on Linux, with Node 20.19.4 and npm 9.2.0.
-- **Offline only.** Firewall writes, snapshot and rebuild tools, snapshot provenance, resize, protected tags, DNS writes, everything in Spaces, and name-prefix gating. The README's "Not verified" section lists these in detail.
+- **Offline only.** Firewall writes, snapshot and rebuild tools, snapshot provenance, resize, protected tags, DNS writes, everything in Spaces, isolation mode, and name-prefix gating. The README's "Not verified" section lists these in detail.
 
 ## Things that will bite
 - **Use `npm exec -y --`, not `npx`.** `npx` fails silently on npm below 10.1 when it has to build a git package.
@@ -33,6 +33,9 @@ To add a tool:
 - **Token scopes.** The README's list comes from DigitalOcean's OpenAPI spec and hasn't been minimised by experiment. Missing scopes show up as a DigitalOcean 403 *after* the gate has allowed the call.
 - **Spaces uses its own key**, not the API token. Without `DO_MCP_SPACES_KEY` and `DO_MCP_SPACES_SECRET`, the Spaces tools refuse.
 - **The live harness's full mode creates billable resources** and can only delete them with delete scopes. `npm run live:manifest` lists what's left.
+
+## New in 0.7.0
+**Isolation mode** (`--namespace NAME`): what the server creates belongs to the namespace and stays writable until deleted. The reasons are in `docs/adr/0002-namespaces.md`. A new create tool must call `ctx.owned.add`, and its delete tool `ctx.owned.release`.
 
 ## Fixed in 0.6.1
 Each has a test in `test/regressions.test.ts` that fails on 0.6.0.
@@ -50,7 +53,7 @@ Each has a test in `test/regressions.test.ts` that fails on 0.6.0.
 | # | Task | Why | Priority | How to tell it's done |
 |---|---|---|---|---|
 | 1 | Run `npm run test:live` in full mode with a fully scoped throwaway token | Most write paths have never reached the real API | High | No FAIL, and SKIP only for things deliberately out of scope |
-| 2 | Extend the live harness to cover firewall writes, snapshots and provenance, `tag_snapshot`, resize, DNS writes, protected tags and Spaces | Without it, task 1 can't exercise them | High | Each appears as PASS in a full live run |
+| 2 | Extend the live harness to cover firewall writes, snapshots and provenance, `tag_snapshot`, resize, DNS writes, protected tags, isolation mode and Spaces | Without it, task 1 can't exercise them | High | Each appears as PASS in a full live run |
 | 3 | Confirm firewall writes live: the rule shape, and DELETE with a body for rules and targets | The rule invariant is documented but the requests are untested | High | Part of task 1 |
 | 4 | Confirm snapshot provenance live: a snapshot's `resource_id` names its Droplet or volume | Provenance relies on it | High | `delete_snapshot` works on a snapshot that is only permitted through its source |
 | 5 | Test Spaces live with a key, including whether a presigned upload with the wrong length or no ACL header is refused | The signer is proven against AWS's example, but `digitaloceanspaces.com` has never been called | High | Upload with the returned headers succeeds; with a different length, it fails |

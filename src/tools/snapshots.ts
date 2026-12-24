@@ -21,11 +21,12 @@ export const tools = [
 
   defineTool({
     name: "delete_snapshot",
-    description: "Delete a snapshot. The snapshot must be permitted: a permitted tag or name prefix, or taken from a Droplet or volume that still exists and is permitted. No protected tag.",
+    description: "Delete a snapshot. The snapshot must be permitted: owned by the namespace, a permitted tag or name prefix, or taken from a Droplet or volume that still exists and is permitted. No protected tag.",
     schema: byId,
     async run({ id }, ctx) {
       await requireSnapshot(ctx, id);
       await ctx.api.delete(path`/snapshots/${id}`);
+      ctx.owned.release("snapshot", id);
       return { deleted: true, id };
     },
   }),

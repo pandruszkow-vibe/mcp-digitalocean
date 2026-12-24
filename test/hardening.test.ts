@@ -288,6 +288,7 @@ describe("cost ceilings", () => {
   test("get_mutation_policy reports the ceilings and protected tags", async () => {
     t = setup(router, { ...PROT, DO_MCP_ALLOWED_SIZES: "s-1vcpu-1gb", DO_MCP_MAX_VOLUME_GB: "50", DO_MCP_ALLOW_USER_DATA: "false" });
     assert.deepEqual(JSON.parse(text(await t.call("get_mutation_policy", {}))), {
+      namespace: null,
       mutation_tags: ["ai-managed"],
       mutation_name_prefixes: ["mcp-"],
       dns_domains: [],

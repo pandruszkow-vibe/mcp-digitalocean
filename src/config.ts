@@ -1,3 +1,5 @@
+import { homedir } from "node:os";
+import { isAbsolute, join } from "node:path";
 import { BUCKET_RE, SPACES_REGION_RE, UUID_RE } from "./schemas.js";
 
 export interface Config {
@@ -24,10 +26,16 @@ export interface Config {
   vpcUuid?: string;
   /** Whether create_droplet may pass cloud-init `user_data`. Default true; set DO_MCP_ALLOW_USER_DATA=false to forbid it. */
   allowUserData: boolean;
+  /** Isolation mode: what this server creates belongs to this namespace and may be changed, whatever its tags or name. */
+  namespace?: string;
+  /** Where the record of what each namespace owns is kept. */
+  stateDir: string;
   /** Read-only mode (--read-only or DO_MCP_READ_ONLY): write tools are neither listed nor callable. */
   readOnly: boolean;
 }
 
+/** Lowercase, because it names a file and some file systems ignore case. */
+const NAMESPACE_RE = /^[a-z0-9][a-z0-9_-]{0,62}$/;
 const TAG_RE = /^[A-Za-z0-9:_-]{1,255}$/;
 /** 3 to 63 characters, so a one-letter slip cannot match most of an account. */
 const PREFIX_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{2,62}$/;
@@ -78,8 +86,14 @@ export function loadConfig(env: Env = process.env): Config {
     .filter((p, i, all) => all.findIndex(q => q.toLowerCase() === p.toLowerCase()) === i);
   const dnsDomains = list(env, "DO_MCP_DNS_DOMAINS", DOMAIN_RE, "domain", d => d.toLowerCase().replace(/\.$/, ""));
   const spacesBuckets = list(env, "DO_MCP_SPACES_BUCKETS", BUCKET_RE, "bucket name");
-  if (mutationAllowedTags.length + mutationAllowedNamePrefixes.length + dnsDomains.length + spacesBuckets.length === 0 && !readOnly) {
-    throw new Error("DO_MCP_MUTATION_TAGS and/or DO_MCP_MUTATION_NAME_PREFIXES (or DO_MCP_DNS_DOMAINS, DO_MCP_SPACES_BUCKETS) is required (comma-separated lists), unless read-only");
+  const namespace = env.DO_MCP_NAMESPACE?.trim() || undefined;
+  if (namespace !== undefined && !NAMESPACE_RE.test(namespace)) throw new Error("DO_MCP_NAMESPACE (or --namespace) must be 1 to 63 lowercase letters, digits, '_' and '-', starting with a letter or digit");
+  const xdg = env.XDG_STATE_HOME?.trim();
+  const stateDir = env.DO_MCP_STATE_DIR?.trim() || join(xdg && isAbsolute(xdg) ? xdg : join(homedir(), ".local", "state"), "mcp-digitalocean");
+  if (!isAbsolute(stateDir)) throw new Error("DO_MCP_STATE_DIR must be an absolute path ('~' isn't expanded)");
+
+  if (mutationAllowedTags.length + mutationAllowedNamePrefixes.length + dnsDomains.length + spacesBuckets.length === 0 && !namespace && !readOnly) {
+    throw new Error("DO_MCP_MUTATION_TAGS and/or DO_MCP_MUTATION_NAME_PREFIXES (or DO_MCP_NAMESPACE, DO_MCP_DNS_DOMAINS, DO_MCP_SPACES_BUCKETS) is required, unless read-only");
   }
 
   const spacesKey = env.DO_MCP_SPACES_KEY?.trim() || undefined;
@@ -120,6 +134,8 @@ export function loadConfig(env: Env = process.env): Config {
     spacesBuckets,
     vpcUuid,
     allowUserData: strictBool("DO_MCP_ALLOW_USER_DATA", env.DO_MCP_ALLOW_USER_DATA, true),
+    namespace,
+    stateDir,
     readOnly,
   };
 }

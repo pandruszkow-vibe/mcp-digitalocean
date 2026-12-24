@@ -14,7 +14,8 @@ import { defineTool, type ToolContext } from "./types.js";
 //   add/remove targets: only the Droplets and tags being added or removed. The firewall's other targets keep
 //   exactly the rules they had, so an agent can attach its Droplet to, or detach it from, anyone's firewall.
 // A firewall that applies to nothing affects nobody now, but whoever attaches it later gets its rules, so creating,
-// deleting or editing the rules of an empty firewall requires it to be yours by name (a permitted prefix).
+// deleting or editing the rules of an empty firewall requires it to be yours: a permitted name prefix, or created in
+// this server's namespace. Owning a firewall never overrides the exposure rule above.
 // The firewall's own name never lets it reach a Droplet that isn't permitted.
 
 // DigitalOcean's documented limits per firewall.
@@ -59,7 +60,8 @@ const ruleLists = {
 };
 const hasRules = (a: { inbound_rules?: unknown[]; outbound_rules?: unknown[] }) => (a.inbound_rules?.length ?? 0) + (a.outbound_rules?.length ?? 0) > 0;
 
-type Selection = { name: string; tags: string[]; droplet_ids: number[] };
+/** mine: this server's namespace owns it, or will once it is created. */
+type Selection = { name: string; tags: string[]; droplet_ids: number[]; mine: boolean };
 
 async function getFirewall(ctx: ToolContext, id: string): Promise<Selection> {
   const resp = await ctx.api.get<{ firewall?: { name?: unknown; tags?: unknown; droplet_ids?: unknown } }>(path`/firewalls/${id}`);
@@ -71,7 +73,7 @@ async function getFirewall(ctx: ToolContext, id: string): Promise<Selection> {
     if (!Array.isArray(v) || !v.every(x => typeof x === type)) throw new ToolError(`Unexpected API response while checking Firewall ${id}`);
     return v as T[];
   };
-  return { name: typeof fw.name === "string" ? fw.name : "", tags: items<string>(fw.tags, "string"), droplet_ids: items<number>(fw.droplet_ids, "number") };
+  return { name: typeof fw.name === "string" ? fw.name : "", tags: items<string>(fw.tags, "string"), droplet_ids: items<number>(fw.droplet_ids, "number"), mine: ctx.owned.has("firewall", id) };
 }
 
 /** Every Droplet these targets reach must be permitted and unprotected: tags must be permitted tags, Droplets permitted. */
@@ -85,9 +87,9 @@ async function assertTargetsPermitted(ctx: ToolContext, targets: Pick<Selection,
 
 /** Create, delete and rule changes affect everything the firewall applies to; an empty one must be yours by name. */
 async function assertFirewallState(ctx: ToolContext, fw: Selection, desc: string): Promise<void> {
-  if (fw.tags.length + fw.droplet_ids.length === 0 && !hasPermittedPrefix(fw.name, ctx.config)) {
+  if (fw.tags.length + fw.droplet_ids.length === 0 && !fw.mine && !hasPermittedPrefix(fw.name, ctx.config)) {
     throw rejected(
-      `${desc} selects no Droplets by tag or ID, so its scope cannot be verified. Only a firewall whose name starts with a permitted prefix may apply to nothing.`,
+      `${desc} selects no Droplets by tag or ID, so its scope cannot be verified. Only a firewall whose name starts with a permitted prefix, or that this server's namespace created, may apply to nothing.`,
     );
   }
   await assertTargetsPermitted(ctx, fw, desc);
@@ -95,7 +97,7 @@ async function assertFirewallState(ctx: ToolContext, fw: Selection, desc: string
 
 const INVARIANT =
   "Creating or deleting a firewall, or changing its rules, needs everything it applies to to be permitted: every tag it selects a permitted tag, " +
-  "every Droplet it selects permitted, none protected. A firewall that applies to nothing must have a permitted name prefix.";
+  "every Droplet it selects permitted, none protected. A firewall that applies to nothing must have a permitted name prefix or belong to the namespace.";
 const TARGETS =
   "Only the Droplets and tags you add or remove must be permitted, because only their rules change, so you can attach your Droplet to, " +
   "or detach it from, any firewall. A tag must be a permitted tag, and no Droplet carrying it may be protected.";
@@ -132,8 +134,10 @@ export const tools = [
       })
       .refine(hasRules, "at least one inbound or outbound rule is required"),
     async run(a, ctx) {
-      await assertFirewallState(ctx, { name: a.name, tags: a.tags ?? [], droplet_ids: a.droplet_ids ?? [] }, "the new firewall");
-      return ctx.api.post("/firewalls", a); // strict schema: `a` holds only the fields above
+      await assertFirewallState(ctx, { name: a.name, tags: a.tags ?? [], droplet_ids: a.droplet_ids ?? [], mine: ctx.owned.namespace !== undefined }, "the new firewall");
+      const resp = await ctx.api.post<{ firewall?: { id?: unknown } }>("/firewalls", a); // strict schema: `a` holds only the fields above
+      ctx.owned.add("firewall", resp?.firewall?.id, a.name);
+      return resp;
     },
   }),
 
@@ -144,6 +148,7 @@ export const tools = [
     async run({ id }, ctx) {
       await assertFirewallState(ctx, await getFirewall(ctx, id), `Firewall ${id}`);
       await ctx.api.delete(path`/firewalls/${id}`);
+      ctx.owned.release("firewall", id);
       return { deleted: true, id };
     },
   }),

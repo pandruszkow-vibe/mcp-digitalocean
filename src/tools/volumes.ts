@@ -1,20 +1,20 @@
 import { z } from "zod";
 import { path } from "../do-api.js";
 import { assertAllPermitted, assertCreateAllowed, assertVolumeSize } from "../policy.js";
-import { requireDroplet, requireSnapshot, requireVolume } from "../guards.js";
+import { adoptSnapshots, requireDroplet, requireSnapshot, requireVolume } from "../guards.js";
 import * as s from "../schemas.js";
 import { defineTool, getTool, listTool } from "./types.js";
 
 const volumeId = s.uuid("Volume ID (UUID)");
 const volumeName = z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/, "lowercase letters, digits and '-' only");
 const gigabytes = z.number().int().min(1).max(16_000);
-const GATE = "The volume must be permitted (a permitted tag or name prefix, and no protected tag).";
+const GATE = "The volume must be permitted (owned by the namespace, or a permitted tag or name prefix, and no protected tag).";
 
 /** Attach or detach: both sides are checked before anything is sent; the region comes from the volume, not the caller. */
 function volumeAction(name: string, description: string, type: "attach" | "detach") {
   return defineTool({
     name,
-    description: `${description} BOTH the volume and the Droplet must be permitted (a permitted tag or name prefix, and no protected tag).`,
+    description: `${description} BOTH the volume and the Droplet must be permitted (owned by the namespace, or a permitted tag or name prefix, and no protected tag).`,
     schema: z.strictObject({ id: volumeId, droplet_id: s.intId("Droplet ID") }),
     async run({ id, droplet_id }, ctx) {
       const { region } = await requireVolume(ctx, id);
@@ -34,7 +34,7 @@ export const tools = [
   defineTool({
     name: "create_volume",
     description:
-      "Create a block storage volume. It needs at least one permitted tag, or (if the operator allows name prefixes) a name starting with a permitted prefix. " +
+      "Create a block storage volume. It needs at least one permitted tag, or (if the operator allows name prefixes) a name starting with a permitted prefix; in a namespace it needs neither. " +
       "Every tag in `tags` must be permitted, the size must be within this server's limit, and a `snapshot_id` (restore from snapshot) must itself be permitted.",
     schema: z.strictObject({
       name: volumeName,
@@ -49,7 +49,9 @@ export const tools = [
       assertCreateAllowed(a, ctx.config);
       assertVolumeSize(ctx.config, a.size_gigabytes);
       if (a.snapshot_id) await requireSnapshot(ctx, a.snapshot_id);
-      return ctx.api.post("/volumes", a); // strict schema: `a` holds only the fields above
+      const resp = await ctx.api.post<{ volume?: { id?: unknown } }>("/volumes", a); // strict schema: `a` holds only the fields above
+      ctx.owned.add("volume", resp?.volume?.id, a.name);
+      return resp;
     },
   }),
 
@@ -59,7 +61,9 @@ export const tools = [
     schema: z.strictObject({ id: volumeId }),
     async run({ id }, ctx) {
       await requireVolume(ctx, id);
+      await adoptSnapshots(ctx, "volume", id);
       await ctx.api.delete(path`/volumes/${id}`);
+      ctx.owned.release("volume", id);
       return { deleted: true, id };
     },
   }),
@@ -73,7 +77,9 @@ export const tools = [
     async run({ id, ...snapshot }, ctx) {
       await requireVolume(ctx, id);
       assertAllPermitted(snapshot.tags ?? [], ctx.config.mutationAllowedTags, "the new snapshot");
-      return ctx.api.post(path`/volumes/${id}/snapshots`, snapshot);
+      const resp = await ctx.api.post<{ snapshot?: { id?: unknown } }>(path`/volumes/${id}/snapshots`, snapshot);
+      ctx.owned.add("snapshot", resp?.snapshot?.id, snapshot.name);
+      return resp;
     },
   }),
 

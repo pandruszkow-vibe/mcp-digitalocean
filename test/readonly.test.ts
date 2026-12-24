@@ -14,14 +14,14 @@ const READS = allTools.filter(x => /^(list|get)_/.test(x.name)).map(x => x.name)
 const WRITES = allTools.filter(x => !/^(list|get)_/.test(x.name)).map(x => x.name);
 
 describe("tool annotations and filtering", () => {
-  test("28 reads and 31 writes, and readOnlyHint matches the name", () => {
-    assert.equal(READS.length, 28);
+  test("29 reads and 31 writes, and readOnlyHint matches the name", () => {
+    assert.equal(READS.length, 29);
     assert.equal(WRITES.length, 31);
     for (const tool of allTools) assert.equal(tool.annotations?.readOnlyHint, READS.includes(tool.name), tool.name);
   });
   test("read-only lists exactly the reads; normal mode lists everything", () => {
     assert.deepEqual(toolsFor(true).map(x => x.name).sort(), [...READS].sort());
-    assert.equal(toolsFor(false).length, 59);
+    assert.equal(toolsFor(false).length, 60);
   });
 });
 
@@ -113,7 +113,7 @@ describe("CLI over stdio", () => {
   }
   test("default is read/write", async () => {
     const { tools, call } = await listTools([]);
-    assert.equal(tools.length, 59);
+    assert.equal(tools.length, 60);
     assert.match(call.content[0]!.text, /Invalid arguments/); // reached validation, i.e. the tool exists
   });
   test("--read-only hides the write tools and refuses calls to them", async () => {
@@ -125,10 +125,10 @@ describe("CLI over stdio", () => {
   });
   test("DO_MCP_READ_ONLY=true is the same as --read-only, and needs no DO_MCP_MUTATION_TAGS", async () => {
     const { tools } = await listTools([], { DO_MCP_READ_ONLY: "true", DO_MCP_MUTATION_TAGS: "" });
-    assert.equal(tools.length, 28);
+    assert.equal(tools.length, 29);
   });
   test("--read-only wins over DO_MCP_READ_ONLY=false", async () => {
-    assert.equal((await listTools(["--read-only"], { DO_MCP_READ_ONLY: "false" })).tools.length, 28);
+    assert.equal((await listTools(["--read-only"], { DO_MCP_READ_ONLY: "false" })).tools.length, 29);
   });
   const run = (args: string[], extra: Record<string, string> = {}) =>
     new Promise<{ code: number | null; stderr: string }>(resolve => {

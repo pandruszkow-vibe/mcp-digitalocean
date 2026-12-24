@@ -25,6 +25,8 @@ There isn't one. `npm exec` fetches the repo from GitHub, compiles it and runs i
 | `DO_MCP_VPC_UUID` | no, but set it | Every created Droplet goes into this VPC and the model can't pick another. The all-zero placeholder in the example below is refused at startup. If unset, Droplets land in the region's default VPC, which is usually shared with your other workloads. A warning is printed at startup. |
 | `DO_MCP_ALLOW_USER_DATA` | no | Defaults to `true`. Set `false` to make `create_droplet` refuse cloud-init `user_data`. |
 | `DO_MCP_READ_ONLY` | no | Same as `--read-only`, see below. |
+| `DO_MCP_NAMESPACE` | no | Same as `--namespace NAME`: isolation mode, see below. Counts as an allow-list, so tags and prefixes become optional. |
+| `DO_MCP_STATE_DIR` | no | Where the namespaces' records are kept. An absolute path; defaults to `$XDG_STATE_HOME/mcp-digitalocean` or `~/.local/state/mcp-digitalocean`. |
 
 ## Usage
 ```json
@@ -54,7 +56,7 @@ It's `npm exec` and not `npx` on purpose. On npm 9 and 10.0 (Debian packages 9.2
 Or leave `DO_MCP_API_TOKEN` out of the config and export it in the shell that starts your MCP client.
 
 ## Read-only mode
-Read/write is the default. Pass `--read-only` and the server lists only the 28 read tools. The 31 that change something aren't just hidden: calling one anyway is refused before any request is made. Neither `DO_MCP_MUTATION_TAGS` nor `DO_MCP_MUTATION_NAME_PREFIXES` is needed in this mode.
+Read/write is the default. Pass `--read-only` and the server lists only the 29 read tools. The 31 that change something aren't just hidden: calling one anyway is refused before any request is made. Neither `DO_MCP_MUTATION_TAGS` nor `DO_MCP_MUTATION_NAME_PREFIXES` is needed in this mode.
 
 ```json
 "args": ["exec", "-y", "--", "git+https://github.com/pandruszkow-vibe/mcp-digitalocean.git", "--read-only"]
@@ -63,6 +65,27 @@ Read/write is the default. Pass `--read-only` and the server lists only the 28 r
 `DO_MCP_READ_ONLY=true` does the same, and `--read-only` wins over `DO_MCP_READ_ONLY=false`. The env var is parsed the way GitHub's MCP server parses its read-only switch: empty, `false`, `0`, `no`, `off`, `n` and `f` mean off, anything else means on, so a typo fails towards read-only. Unknown arguments are an error, so `--readonly` isn't silently ignored.
 
 GitHub's remote server does this with an `X-MCP-Readonly` request header. A header needs an HTTP transport and this server only speaks stdio, so the argument and the env var are the local equivalent (GitHub's own local server uses `--read-only` and `GITHUB_READ_ONLY`). Every tool also carries the MCP `readOnlyHint` annotation for clients that use it. That is only a hint. The enforcement is the filtering above.
+
+## Isolation mode
+```json
+"args": ["exec", "-y", "--", "git+https://github.com/pandruszkow-vibe/mcp-digitalocean.git", "--namespace", "blue"]
+```
+
+With a namespace, the server remembers what it creates. Droplets, volumes, volume snapshots, firewalls and buckets made through it belong to the namespace and stay writable until they're deleted, whatever their tags or names, including after a restart. With no tags or prefixes configured, that's all the agent can change: everything else in the account is read-only to it. Creating needs no tag or prefix.
+
+Namespaces don't see into each other, so give each project or agent its own. You pick the namespace, not the model: there's no tool to switch. `list_owned_resources` shows what the current one owns.
+
+- Tags and prefixes, if you set them, work as before, on top. Protected tags, size limits and the VPC pin still apply to owned resources.
+- Owning a firewall doesn't let the agent change the rules of a Droplet it doesn't own.
+- DNS isn't covered. Records still need `DO_MCP_DNS_DOMAINS`, which opens the whole domain.
+- A Droplet snapshot is writable through its Droplet. When the agent deletes the Droplet, the namespace takes over its snapshots first.
+- `create_bucket` refuses a name that already exists. S3 can answer "created" for a bucket you already have, which would hand it to the agent.
+
+The record is `<namespace>.jsonl` in `DO_MCP_STATE_DIR`: one line per creation or deletion, by ID. Several copies of the server can share it. It's the only proof of ownership, so:
+- Losing the file means the agent loses its rights, and you clean up by hand.
+- Anything that can write to the file can grant itself any resource. Don't give the agent another tool that can edit it.
+- If a create times out but went through anyway, it isn't recorded.
+- A bucket that you delete and recreate outside this server, with the same name and region, still counts as owned.
 
 ## What it can do
 | Resource | Reads | Writes |
@@ -78,7 +101,7 @@ GitHub's remote server does this with an `X-MCP-Readonly` request header. A head
 | Projects and their resources | yes | none |
 | Spaces (object storage) | yes: buckets, object names and contents | write and delete objects, presigned upload URLs, create and delete buckets, in permitted buckets |
 | Account | yes | none |
-| This server's own policy | `get_mutation_policy` | none |
+| This server's own policy | `get_mutation_policy`, `list_owned_resources` | none |
 
 SSH keys, reserved IPs and projects can't be tagged in DigitalOcean, so there is nothing to gate on and no write tools for them. Domains can't be tagged either, so DNS has its own allowlist. Domains themselves aren't created or deleted here, only their records.
 
@@ -87,6 +110,7 @@ An agent can ask what it may touch with `get_mutation_policy`. It returns the pe
 
 ```json
 {
+  "namespace": null,
   "mutation_tags": ["ai-managed", "sandbox"],
   "mutation_name_prefixes": ["mcp-", "AI.Dev."],
   "dns_domains": [],
@@ -146,6 +170,7 @@ Don't grant database, Kubernetes, load balancer, VPC or app scopes. Nothing here
 src/index.ts          entry point: arguments, config, the MCP server over stdio
 src/config.ts         every DO_MCP_* variable, validated at startup
 src/policy.ts         the rules, as pure functions: permitted tags and prefixes, protected tags, cost ceilings, buckets
+src/ownership.ts      isolation mode: the record of what each namespace created
 src/guards.ts         the rules applied to real resources: fetch, check, and follow a snapshot back to its source
 src/do-api.ts         the DigitalOcean API client: exact URLs only, no redirects, timeouts
 src/http.ts           what both clients share: timeouts, size limits, no redirects, "it may have happened anyway"
@@ -168,7 +193,7 @@ To point an MCP client at your clone instead of GitHub, use `"command": "node"` 
 
 ## Tests
 ```sh
-npm test          # 216 offline tests: a mocked API, plus the real CLI run over stdio
+npm test          # 234 offline tests: a mocked API, plus the real CLI run over stdio
 npm run check     # typecheck src and tests
 ```
 
@@ -199,6 +224,7 @@ I tested this live with a limited-scope key on Linux. Reads, tagged creates, vol
 - [ ] **The snapshot, rebuild and resize tools** (`snapshot_droplet`, `snapshot_volume`, `rebuild_droplet`, `tag_snapshot`, `resize_droplet`, `resize_volume`), and snapshot provenance through `resource_id`, and `get_action`, `list_sizes`, `list_regions`, `list_images`. Offline tests only. The request shapes come from DigitalOcean's OpenAPI spec.
 - [ ] **DNS record writes** (`create_domain_record`, `update_domain_record`, `delete_domain_record`). Offline tests only; the request shapes, including PATCH for updates, come from DigitalOcean's spec. That goes for the final dot too: DigitalOcean refuses hostnames in record data without one, going by user reports of the error, so the server adds it.
 - [ ] **Spaces against real Spaces**, including whether Spaces enforces the signed length and ACL on a presigned upload the way S3 does. Offline tests only. The request signer reproduces AWS's published Signature V4 example, and that's a permanent test, but no request has reached `digitaloceanspaces.com`.
+- [ ] **Isolation mode against a real account.** Offline tests only, including restarts and concurrent processes. The bucket check relies on Spaces answering 404 for a free name.
 - [ ] **Protected tags against a real account**, including the Droplet listing by tag that guards firewalls. Offline tests only.
 - [ ] `list_firewalls`, `get_firewall`, `list_reserved_ips`, `get_reserved_ip` returning data. I only saw the 403 passed through.
 - [ ] `reboot_droplet`, `power_on_droplet`, `power_off_droplet` completing. The key lacked `droplet:update`, so DigitalOcean answered 403 after the gate had allowed the call. `shutdown_droplet` was never called.
@@ -218,6 +244,7 @@ I tested this live with a limited-scope key on Linux. Reads, tagged creates, vol
 
 ## Design and handover
 - `docs/adr/0001-agent-access-model.md`: the access model, the reasons for it, and the alternatives that were rejected.
+- `docs/adr/0002-namespaces.md`: isolation mode, and how ownership is recorded.
 - `docs/HANDOVER.md`: where things stand, what has and hasn't been tested live, and a table of what still needs doing.
 
 ## Licence

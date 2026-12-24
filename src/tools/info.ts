@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { path } from "../do-api.js";
+import { ToolError } from "../errors.js";
 import * as s from "../schemas.js";
 import { defineTool, getTool, listTool } from "./types.js";
 
@@ -19,10 +20,12 @@ export const tools = [
       "a resource carrying one is never changed. A new resource needs a listed tag or a prefixed name, and every tag you give it must be listed. A firewall is " +
       "judged by the Droplets it applies to; only an empty one counts as yours by its name. DNS records may be changed only in dns_domains. " +
       "A Spaces bucket's objects may be changed if the bucket's name has a listed prefix or it is in spaces_buckets. " +
-      "allowed_droplet_sizes and max_volume_gb are null when unrestricted.",
+      "If namespace is set, everything this server creates in it belongs to you and may be changed whatever its tags or name (see list_owned_resources), " +
+      "and creating needs no tag or prefix. allowed_droplet_sizes and max_volume_gb are null when unrestricted.",
     readOnly: true,
     schema: z.strictObject({}),
     run: async (_args, { config, readOnly }) => ({
+      namespace: config.namespace ?? null,
       mutation_tags: config.mutationAllowedTags,
       mutation_name_prefixes: config.mutationAllowedNamePrefixes,
       dns_domains: config.dnsDomains,
@@ -34,6 +37,19 @@ export const tools = [
       user_data_allowed: config.allowUserData,
       read_only: readOnly,
     }),
+  }),
+
+  defineTool({
+    name: "list_owned_resources",
+    description:
+      "List what this server has created in its namespace and not deleted since, including in earlier sessions: kind, ID, name and when. " +
+      "Something deleted by other means (the web console, say) stays listed.",
+    readOnly: true,
+    schema: z.strictObject({}),
+    run: async (_args, { owned }) => {
+      if (owned.namespace === undefined) throw new ToolError("This server has no namespace (--namespace or DO_MCP_NAMESPACE), so it doesn't track what it creates");
+      return { namespace: owned.namespace, resources: owned.list() };
+    },
   }),
 
   getTool(

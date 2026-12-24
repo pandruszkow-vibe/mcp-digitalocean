@@ -2,12 +2,15 @@ import { z } from "zod";
 import type { Tool } from "@modelcontextprotocol/sdk/types.js";
 import type { DoApi } from "../do-api.js";
 import type { Config } from "../config.js";
+import type { Ownership } from "../ownership.js";
 import { ToolError } from "../errors.js";
 import { paging } from "../schemas.js";
 
 export interface ToolContext {
   api: DoApi;
   config: Config;
+  /** What this server created in its namespace (isolation mode). Owns nothing without one. */
+  owned: Ownership;
   /** Read-only mode: write tools are neither listed nor callable. */
   readOnly: boolean;
 }

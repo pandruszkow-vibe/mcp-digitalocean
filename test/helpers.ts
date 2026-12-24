@@ -1,5 +1,6 @@
 import { DoApi } from "../src/do-api.js";
 import { loadConfig, type Config } from "../src/config.js";
+import { Ownership } from "../src/ownership.js";
 import { dispatch, allTools } from "../src/tools/index.js";
 import type { ToolResult } from "../src/tools/types.js";
 
@@ -33,7 +34,7 @@ export function setup(router: Router, env: Record<string, string | undefined> = 
     return new Response(r.bytes ?? r.text ?? JSON.stringify(r.json ?? {}), { status: r.status ?? 200, headers: r.headers });
   }) as typeof fetch;
   const config: Config = loadConfig({ DO_MCP_MUTATION_TAGS: "ai-managed,sandbox", ...env });
-  const ctx = { api: new DoApi("tok"), config, readOnly: config.readOnly };
+  const ctx = { api: new DoApi("tok"), config, owned: new Ownership(config.namespace, config.stateDir), readOnly: config.readOnly };
   return {
     calls,
     config,

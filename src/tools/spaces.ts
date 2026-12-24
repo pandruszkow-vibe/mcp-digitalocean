@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { ToolError } from "../errors.js";
+import { ToolError, rejected } from "../errors.js";
+import { bucketId } from "../ownership.js";
 import { assertBucketPermitted } from "../policy.js";
 import { BUCKET_RE, SPACES_REGION_RE } from "../schemas.js";
 import { MAX_PUT_BYTES, SpacesApi, validKey } from "../spaces.js";
@@ -13,7 +14,7 @@ const bucket = z.string().regex(BUCKET_RE, "3 to 63 lowercase letters, digits an
 const key = z.string().refine(validKey, "1 to 1024 bytes, no control characters, and no empty, '.' or '..' path segments").describe("Object key, e.g. reports/2026/summary.txt");
 const region = z.string().regex(SPACES_REGION_RE, "a Spaces region such as nyc3 or ams3").optional().describe("Spaces region, e.g. nyc3. Defaults to the server's DO_MCP_SPACES_REGION.");
 const contentType = z.string().regex(/^[\w.+-]+\/[\w.+-]+(?:; ?charset=[\w-]+)?$/, "a MIME type such as text/plain").default("text/plain; charset=utf-8");
-const GATE = "The bucket must be permitted: its name starts with a permitted prefix, or it is in DO_MCP_SPACES_BUCKETS (see get_mutation_policy).";
+const GATE = "The bucket must be permitted: its name starts with a permitted prefix, it is in DO_MCP_SPACES_BUCKETS, or the namespace created it (see get_mutation_policy).";
 
 /** The Spaces client and the region for this call, or a clear reason why there isn't one. */
 function spaces(ctx: ToolContext, requested?: string): { api: SpacesApi; region: string } {
@@ -22,6 +23,13 @@ function spaces(ctx: ToolContext, requested?: string): { api: SpacesApi; region:
   const r = requested ?? spacesRegion;
   if (!r) throw new ToolError("Give a region: this server has no default (DO_MCP_SPACES_REGION)");
   return { api: new SpacesApi(spacesKey, spacesSecret), region: r };
+}
+
+/** The same for a write: the bucket must be permitted as well. */
+function writable(ctx: ToolContext, a: { bucket: string; region?: string }, creating = false) {
+  const region = a.region ?? ctx.config.spacesRegion;
+  assertBucketPermitted(ctx.config, a.bucket, creating || (region !== undefined && ctx.owned.has("bucket", bucketId(region, a.bucket))));
+  return spaces(ctx, a.region);
 }
 
 export const tools = [
@@ -77,8 +85,7 @@ export const tools = [
       content_type: contentType,
     }),
     run: (a, ctx) => {
-      assertBucketPermitted(ctx.config, a.bucket);
-      const { api, region } = spaces(ctx, a.region);
+      const { api, region } = writable(ctx, a);
       return api.putObject(region, a.bucket, a.key, a.content, a.content_type);
     },
   }),
@@ -98,8 +105,7 @@ export const tools = [
       expires_in: z.number().int().min(60).max(3600).default(900).describe("Seconds until the URL stops working"),
     }),
     run: (a, ctx) => {
-      assertBucketPermitted(ctx.config, a.bucket);
-      const { api, region } = spaces(ctx, a.region);
+      const { api, region } = writable(ctx, a);
       return api.presignPut(region, a.bucket, a.key, a.content_type, a.content_length, a.expires_in);
     },
   }),
@@ -109,20 +115,24 @@ export const tools = [
     description: `Delete an object. ${GATE}`,
     schema: z.strictObject({ bucket, key, region }),
     run: (a, ctx) => {
-      assertBucketPermitted(ctx.config, a.bucket);
-      const { api, region } = spaces(ctx, a.region);
+      const { api, region } = writable(ctx, a);
       return api.deleteObject(region, a.bucket, a.key);
     },
   }),
 
   defineTool({
     name: "create_bucket",
-    description: `Create a private bucket. Its name must start with a permitted prefix or be in DO_MCP_SPACES_BUCKETS, so it is yours afterwards. Bucket names are global across Spaces.`,
+    description: `Create a private bucket. Its name must start with a permitted prefix or be in DO_MCP_SPACES_BUCKETS, so it is yours afterwards; in a namespace any free name will do. Bucket names are global across Spaces.`,
     schema: z.strictObject({ bucket, region }),
-    run: (a, ctx) => {
-      assertBucketPermitted(ctx.config, a.bucket);
-      const { api, region } = spaces(ctx, a.region);
-      return api.createBucket(region, a.bucket);
+    async run(a, ctx) {
+      const { api, region } = writable(ctx, a, ctx.owned.namespace !== undefined);
+      if (ctx.owned.namespace !== undefined && !(await api.bucketIsFree(region, a.bucket))) {
+        // S3 answers "created" for a bucket the account already has, which would hand it to the namespace.
+        throw rejected(`bucket ${a.bucket} already exists`);
+      }
+      const resp = await api.createBucket(region, a.bucket);
+      ctx.owned.add("bucket", bucketId(region, a.bucket), a.bucket);
+      return resp;
     },
   }),
 
@@ -130,10 +140,11 @@ export const tools = [
     name: "delete_bucket",
     description: `Delete a bucket. It must be empty: delete its objects first. ${GATE}`,
     schema: z.strictObject({ bucket, region }),
-    run: (a, ctx) => {
-      assertBucketPermitted(ctx.config, a.bucket);
-      const { api, region } = spaces(ctx, a.region);
-      return api.deleteBucket(region, a.bucket);
+    async run(a, ctx) {
+      const { api, region } = writable(ctx, a);
+      const resp = await api.deleteBucket(region, a.bucket);
+      ctx.owned.release("bucket", bucketId(region, a.bucket));
+      return resp;
     },
   }),
 ];

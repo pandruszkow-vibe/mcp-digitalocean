@@ -68,7 +68,7 @@ try {
   }
 
   if (READONLY) {
-    check("--read-only: only read tools are listed", names.length === 28 && names.every(n => /^(list|get)_/.test(n)), `${names.length} tools`);
+    check("--read-only: only read tools are listed", names.length === 29 && names.every(n => /^(list|get)_/.test(n)), `${names.length} tools`);
     for (const tool of WRITE_TOOLS) check(`--read-only: ${tool} is refused`, (x = await call(tool, {})).isError && /not available in read-only mode/.test(x.text), x.text);
     for (const what of ["tagged creates, lifecycle, volumes, snapshots, firewalls, deletes", "gate refusals (they need the write tools)"]) skip(what, "--read-only");
   } else {

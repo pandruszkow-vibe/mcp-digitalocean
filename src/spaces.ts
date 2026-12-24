@@ -126,6 +126,17 @@ export class SpacesApi {
     return { deleted: true, bucket, key };
   }
 
+  /** Whether the name is free as far as this key can tell. Anything but a clear 404 counts as taken or unknown. */
+  async bucketIsFree(region: string, bucket: string): Promise<boolean> {
+    try {
+      await this.call("GET", region, url(region, bucket, undefined, { "list-type": 2, "max-keys": 1 }));
+      return false;
+    } catch (e) {
+      if (e instanceof ToolError && e.message.startsWith("Spaces error 404")) return true;
+      throw e;
+    }
+  }
+
   async createBucket(region: string, bucket: string) {
     await this.call("PUT", region, url(region, bucket), { "x-amz-acl": "private" });
     return { created: true, bucket, region };

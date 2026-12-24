@@ -7,22 +7,25 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { loadConfig, parseToken } from "./config.js";
 import { DoApi } from "./do-api.js";
+import { Ownership } from "./ownership.js";
 import { dispatch, toolsFor } from "./tools/index.js";
 
 const { version } = createRequire(import.meta.url)("../package.json") as { version: string };
 
-const USAGE = `Usage: mcp-digitalocean [--read-only]
+const USAGE = `Usage: mcp-digitalocean [--read-only] [--namespace NAME]
 
   --read-only   Do not list or run any tool that changes anything (same as DO_MCP_READ_ONLY=true).
+  --namespace   Isolation mode: what this server creates belongs to NAME and may be changed (same as DO_MCP_NAMESPACE=NAME).
 
-Environment: DO_MCP_API_TOKEN, DO_MCP_MUTATION_TAGS and/or DO_MCP_MUTATION_NAME_PREFIXES (neither needed with --read-only),
+Environment: DO_MCP_API_TOKEN, DO_MCP_MUTATION_TAGS and/or DO_MCP_MUTATION_NAME_PREFIXES (neither needed with --read-only or --namespace),
 DO_MCP_DNS_DOMAINS, DO_MCP_SPACES_KEY, DO_MCP_SPACES_SECRET, DO_MCP_SPACES_REGION, DO_MCP_SPACES_BUCKETS,
-DO_MCP_PROTECTED_TAGS, DO_MCP_ALLOWED_SIZES, DO_MCP_MAX_VOLUME_GB, DO_MCP_VPC_UUID, DO_MCP_ALLOW_USER_DATA, DO_MCP_READ_ONLY.
+DO_MCP_PROTECTED_TAGS, DO_MCP_ALLOWED_SIZES, DO_MCP_MAX_VOLUME_GB, DO_MCP_VPC_UUID, DO_MCP_ALLOW_USER_DATA, DO_MCP_READ_ONLY,
+DO_MCP_NAMESPACE, DO_MCP_STATE_DIR.
 `;
 
 let args;
 try {
-  args = parseArgs({ options: { "read-only": { type: "boolean" }, help: { type: "boolean", short: "h" } }, strict: true }).values;
+  args = parseArgs({ options: { "read-only": { type: "boolean" }, namespace: { type: "string" }, help: { type: "boolean", short: "h" } }, strict: true }).values;
 } catch (e) {
   console.error(`mcp-digitalocean: ${e instanceof Error ? e.message : String(e)}\n\n${USAGE}`);
   process.exit(1);
@@ -32,10 +35,17 @@ if (args.help) {
   process.exit(0);
 }
 
-let config, token;
+let config, token, owned;
 try {
-  config = loadConfig(args["read-only"] ? { ...process.env, DO_MCP_READ_ONLY: "true" } : process.env);
+  config = loadConfig({
+    ...process.env,
+    ...(args["read-only"] ? { DO_MCP_READ_ONLY: "true" } : {}),
+    ...(args.namespace !== undefined ? { DO_MCP_NAMESPACE: args.namespace } : {}),
+  });
+  if (args.namespace?.trim() === "") throw new Error("--namespace needs a name");
   token = parseToken(process.env.DO_MCP_API_TOKEN);
+  owned = new Ownership(config.namespace, config.stateDir);
+  if (!config.readOnly) owned.assertWritable();
 } catch (e) {
   console.error(`mcp-digitalocean: ${e instanceof Error ? e.message : String(e)}`);
   process.exit(1);
@@ -45,7 +55,8 @@ if (config.readOnly) {
 } else if (!config.vpcUuid) {
   console.error("mcp-digitalocean: warning: DO_MCP_VPC_UUID is not set; new Droplets go into the region's default VPC, which may be shared with other workloads.");
 }
-const ctx = { api: new DoApi(token), config, readOnly: config.readOnly };
+if (config.namespace) console.error(`mcp-digitalocean: isolation mode: namespace ${config.namespace}, recorded in ${config.stateDir}`);
+const ctx = { api: new DoApi(token), config, owned, readOnly: config.readOnly };
 
 const server = new Server(
   { name: "mcp-digitalocean", version },

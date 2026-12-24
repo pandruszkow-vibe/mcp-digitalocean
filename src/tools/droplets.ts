@@ -2,7 +2,7 @@ import { z } from "zod";
 import { path } from "../do-api.js";
 import { ToolError } from "../errors.js";
 import { assertCreateAllowed, assertSizeAllowed } from "../policy.js";
-import { requireDroplet, requireImage } from "../guards.js";
+import { adoptSnapshots, requireDroplet, requireImage } from "../guards.js";
 import * as s from "../schemas.js";
 import { defineTool, getTool, listTool } from "./types.js";
 
@@ -10,7 +10,7 @@ const dropletId = s.intId("Droplet ID");
 const byId = z.strictObject({ id: dropletId });
 const image = z.union([s.imageSlug, s.intId("Image or snapshot ID (must be permitted)")]);
 
-const GATE = "The Droplet must carry a permitted tag or have a permitted name prefix, and must not carry a protected tag.";
+const GATE = "The Droplet must be owned by the namespace, carry a permitted tag or have a permitted name prefix, and must not carry a protected tag.";
 const ACTION = "Returns an action; poll it with get_action.";
 
 /** A Droplet action: check the Droplet, then POST {type, ...extra} to its actions. */
@@ -33,7 +33,7 @@ export const tools = [
   defineTool({
     name: "create_droplet",
     description:
-      "Create a new Droplet. It needs at least one permitted tag, or (if the operator allows name prefixes) a name starting with a permitted prefix. Every tag in `tags` must be permitted: tags select firewalls and load balancers, so foreign tags are refused. " +
+      "Create a new Droplet. It needs at least one permitted tag, or (if the operator allows name prefixes) a name starting with a permitted prefix; in a namespace it needs neither. Every tag in `tags` must be permitted: tags select firewalls and load balancers, so foreign tags are refused. " +
       "A numeric `image` (a snapshot or custom image) must itself be permitted; use a public slug otherwise. The size must be one this server allows. " +
       "The VPC is chosen by the server, not by the caller. `user_data` (cloud-init) is accepted unless the operator disabled it.",
     schema: z.strictObject({
@@ -54,7 +54,9 @@ export const tools = [
       if (a.user_data !== undefined && !ctx.config.allowUserData) throw new ToolError("user_data is disabled on this server (DO_MCP_ALLOW_USER_DATA=false)");
       if (typeof a.image === "number") await requireImage(ctx, a.image);
       // The schema is strict, so `a` holds only the fields above; the VPC is always the operator's.
-      return ctx.api.post("/droplets", { ...a, vpc_uuid: ctx.config.vpcUuid });
+      const resp = await ctx.api.post<{ droplet?: { id?: unknown } }>("/droplets", { ...a, vpc_uuid: ctx.config.vpcUuid });
+      ctx.owned.add("droplet", resp?.droplet?.id, a.name);
+      return resp;
     },
   }),
 
@@ -64,7 +66,9 @@ export const tools = [
     schema: byId,
     async run({ id }, ctx) {
       await requireDroplet(ctx, id);
+      await adoptSnapshots(ctx, "droplet", id);
       await ctx.api.delete(path`/droplets/${id}`);
+      ctx.owned.release("droplet", id);
       return { deleted: true, id };
     },
   }),
