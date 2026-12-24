@@ -38,15 +38,21 @@ const target = z
 
 const ports = z
   .string()
-  .regex(/^(?:\d{1,5}(?:-\d{1,5})?)$/, "a port, a range like 8000-9000, or '0' for all ports")
+  .refine(p => {
+    const m = /^(\d{1,5})(?:-(\d{1,5}))?$/.exec(p);
+    if (!m) return false;
+    const [from, to] = [Number(m[1]), Number(m[2] ?? m[1])];
+    return p === "0" || (from >= 1 && from <= to && to <= 65_535);
+  }, "a port from 1 to 65535, a range like 8000-9000, or '0' for all ports")
   .describe("Port, range (e.g. 8000-9000) or '0' for all ports");
 const base = {
   protocol: z.enum(["tcp", "udp", "icmp"]),
   ports: ports.optional(),
   action: z.enum(["allow", "deny"]).optional(),
 };
-const inboundRule = z.strictObject({ ...base, sources: target });
-const outboundRule = z.strictObject({ ...base, destinations: target });
+const portsGiven = [(r: { protocol: string; ports?: string }) => r.protocol === "icmp" || r.ports !== undefined, "tcp and udp rules need ports ('0' for all)"] as const;
+const inboundRule = z.strictObject({ ...base, sources: target }).refine(...portsGiven);
+const outboundRule = z.strictObject({ ...base, destinations: target }).refine(...portsGiven);
 const ruleLists = {
   inbound_rules: z.array(inboundRule).max(MAX_RULES).optional(),
   outbound_rules: z.array(outboundRule).max(MAX_RULES).optional(),
@@ -59,11 +65,13 @@ async function getFirewall(ctx: ToolContext, id: string): Promise<Selection> {
   const resp = await ctx.api.get<{ firewall?: { name?: unknown; tags?: unknown; droplet_ids?: unknown } }>(path`/firewalls/${id}`);
   const fw = resp?.firewall;
   if (!fw || typeof fw !== "object") throw new ToolError(`Unexpected API response while checking Firewall ${id}`);
-  return {
-    name: typeof fw.name === "string" ? fw.name : "",
-    tags: Array.isArray(fw.tags) ? (fw.tags as string[]) : [],
-    droplet_ids: Array.isArray(fw.droplet_ids) ? (fw.droplet_ids as number[]) : [],
+  // null or absent means none. Anything else unexpected must not read as "applies to nothing".
+  const items = <T>(v: unknown, type: "string" | "number"): T[] => {
+    if (v == null) return [];
+    if (!Array.isArray(v) || !v.every(x => typeof x === type)) throw new ToolError(`Unexpected API response while checking Firewall ${id}`);
+    return v as T[];
   };
+  return { name: typeof fw.name === "string" ? fw.name : "", tags: items<string>(fw.tags, "string"), droplet_ids: items<number>(fw.droplet_ids, "number") };
 }
 
 /** Every Droplet these targets reach must be permitted and unprotected: tags must be permitted tags, Droplets permitted. */

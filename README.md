@@ -19,7 +19,7 @@ There isn't one. `npm exec` fetches the repo from GitHub, compiles it and runs i
 | `DO_MCP_SPACES_KEY`, `DO_MCP_SPACES_SECRET` | for Spaces | A Spaces access key and its secret (Spaces uses its own keys, not the API token). Both or neither; without them the Spaces tools refuse. If your account can limit a key to particular buckets, do that too. |
 | `DO_MCP_SPACES_REGION` | no | Default region for Spaces calls that don't name one, e.g. `ams3`. |
 | `DO_MCP_SPACES_BUCKETS` | no | Comma-separated buckets whose objects the model may change, on top of buckets whose name starts with a permitted prefix. Buckets can't be tagged, so names are the gate. |
-| `DO_MCP_PROTECTED_TAGS` | no | Comma-separated tags that mean "never touch", e.g. `do-not-delete`. A resource carrying one is never changed, whatever else matches, and nothing may be built from it. A firewall that reaches such a Droplet, even through a tag, is untouchable too. A tag can't be both permitted and protected. |
+| `DO_MCP_PROTECTED_TAGS` | no | Comma-separated tags that mean "never touch", e.g. `do-not-delete`. A resource carrying one is never changed, whatever else matches, and nothing may be built from it. A firewall that reaches such a Droplet, even through a tag, is untouchable too. A tag can't be both permitted and protected. Matched case-insensitively, unlike permitted tags: DigitalOcean treats `PROD` and `prod` as one tag, and a deny shouldn't fail on capitals. |
 | `DO_MCP_ALLOWED_SIZES` | no | Comma-separated Droplet size slugs `create_droplet` may use, e.g. `s-1vcpu-512mb-10gb,s-1vcpu-1gb`. Unset means any size, including GPU Droplets that cost tens of dollars an hour. |
 | `DO_MCP_MAX_VOLUME_GB` | no | The largest volume `create_volume` may make, in GiB (1 to 16000). Unset means DigitalOcean's own limit. |
 | `DO_MCP_VPC_UUID` | no, but set it | Every created Droplet goes into this VPC and the model can't pick another. The all-zero placeholder in the example below is refused at startup. If unset, Droplets land in the region's default VPC, which is usually shared with your other workloads. A warning is printed at startup. |
@@ -116,7 +116,9 @@ An agent can ask what it may touch with `get_mutation_policy`. It returns the pe
 
 **Firewalls are judged by what they reach.** A firewall isn't taggable. Its `tags` and `droplet_ids` choose the Droplets it applies to, and DigitalOcean's docs confirm that a tag also covers Droplets tagged later. The rule is about exposure: no change may alter the network rules of a Droplet that isn't permitted or is protected, including Droplets reached only through a tag. Creating or deleting a firewall, or changing its rules, affects everything it applies to, so all of that must be permitted. Adding or removing targets only affects the Droplets and tags being added or removed; the firewall's other targets keep exactly the rules they had. So an agent can attach its own Droplet to anyone's firewall, or take it off one that also covers production, but can't add or remove a production Droplet, and can't change the rules of a firewall that covers production. A firewall's own name never gets it past that. The name matters in one case only: a firewall that applies to nothing affects nobody yet, but whoever attaches it later gets its rules, so creating, deleting or editing an empty firewall needs a permitted name prefix. DigitalOcean's limits of 10 Droplets and 5 tags per firewall are checked up front.
 
-**Bodies come from strict schemas.** Every tool's arguments are validated against a schema that rejects unknown fields, and only what passes is sent, so `volumes`, `vpc_uuid` and friends can't be smuggled into a create. Identifiers are validated (integers, UUIDs, hostnames, fingerprints, IPs) and encoded as a single path segment, and the API client refuses any URL that isn't exactly `https://api.digitalocean.com/v2` plus the path it built.
+**Bodies come from strict schemas.** Every tool's arguments are validated against a schema that rejects unknown fields, and only what passes is sent, so `volumes`, `vpc_uuid` and friends can't be smuggled into a create. Identifiers are validated (integers, UUIDs, hostnames, fingerprints, IPs) and encoded as a single path segment, and the API client refuses any URL that isn't exactly `https://api.digitalocean.com/v2` plus the path it built. An image slug must start with a letter, because an image ID passed as a string would skip the permission check that numeric IDs get.
+
+**A failed write says whether it may have happened.** After a timeout, a dropped connection or a 5xx, the error tells the agent to check before trying again, so it doesn't create a second Droplet.
 
 ## Security
 This is an application-level gate, not a sandbox. If this process or its token is compromised, the token's scopes are all that limits the damage.
@@ -146,6 +148,7 @@ src/config.ts         every DO_MCP_* variable, validated at startup
 src/policy.ts         the rules, as pure functions: permitted tags and prefixes, protected tags, cost ceilings, buckets
 src/guards.ts         the rules applied to real resources: fetch, check, and follow a snapshot back to its source
 src/do-api.ts         the DigitalOcean API client: exact URLs only, no redirects, timeouts
+src/http.ts           what both clients share: timeouts, size limits, no redirects, "it may have happened anyway"
 src/spaces.ts         the Spaces (S3) client: signing, XML, the same URL and redirect rules
 src/schemas.ts        argument validators shared by the tools
 src/tools/types.ts    defineTool (validation, read-only switch, audit log), listTool, getTool
@@ -165,7 +168,7 @@ To point an MCP client at your clone instead of GitHub, use `"command": "node"` 
 
 ## Tests
 ```sh
-npm test          # 201 offline tests: a mocked API, plus the real CLI run over stdio
+npm test          # 216 offline tests: a mocked API, plus the real CLI run over stdio
 npm run check     # typecheck src and tests
 ```
 
@@ -194,7 +197,7 @@ I tested this live with a limited-scope key on Linux. Reads, tagged creates, vol
 
 - [ ] **Any firewall write succeeding.** The key had no firewall scope, so `create_firewall`, `delete_firewall`, `add_firewall_rules`, `remove_firewall_rules`, `add_firewall_targets` and `remove_firewall_targets` have only been run against a mocked API. That includes whether DigitalOcean accepts the rule shape I send and the DELETE-with-a-body calls for removing rules and targets. The assumption the gate rests on, that a firewall's `tags` and `droplet_ids` choose the Droplets it applies to, is confirmed by DigitalOcean's docs, not by a live run.
 - [ ] **The snapshot, rebuild and resize tools** (`snapshot_droplet`, `snapshot_volume`, `rebuild_droplet`, `tag_snapshot`, `resize_droplet`, `resize_volume`), and snapshot provenance through `resource_id`, and `get_action`, `list_sizes`, `list_regions`, `list_images`. Offline tests only. The request shapes come from DigitalOcean's OpenAPI spec.
-- [ ] **DNS record writes** (`create_domain_record`, `update_domain_record`, `delete_domain_record`). Offline tests only; the request shapes, including PATCH for updates, come from DigitalOcean's spec.
+- [ ] **DNS record writes** (`create_domain_record`, `update_domain_record`, `delete_domain_record`). Offline tests only; the request shapes, including PATCH for updates, come from DigitalOcean's spec. That goes for the final dot too: DigitalOcean refuses hostnames in record data without one, going by user reports of the error, so the server adds it.
 - [ ] **Spaces against real Spaces**, including whether Spaces enforces the signed length and ACL on a presigned upload the way S3 does. Offline tests only. The request signer reproduces AWS's published Signature V4 example, and that's a permanent test, but no request has reached `digitaloceanspaces.com`.
 - [ ] **Protected tags against a real account**, including the Droplet listing by tag that guards firewalls. Offline tests only.
 - [ ] `list_firewalls`, `get_firewall`, `list_reserved_ips`, `get_reserved_ip` returning data. I only saw the 403 passed through.

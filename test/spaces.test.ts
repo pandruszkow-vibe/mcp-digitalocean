@@ -112,7 +112,7 @@ describe("Spaces: reads are unrestricted, changes are gated", () => {
   });
   test("keys and sizes are validated before anything is sent", async () => {
     t = setup(router, SP);
-    for (const key of ["", "a/../b", "./a", "a//b", "a/", "line\nbreak", "x".repeat(1025)]) {
+    for (const key of ["", "a/../b", "./a", "a//b", "/a", "/", "a//", "\ud800", "line\nbreak", "x".repeat(1025)]) {
       assert.match(text(await t.call("put_object", { bucket: "mcp-scratch", key, content: "x" })), /Invalid arguments/, JSON.stringify(key));
     }
     assert.match(text(await t.call("put_object", { bucket: "mcp-scratch", key: "big", content: "x".repeat(1024 * 1024 + 1) })), /Invalid arguments/);

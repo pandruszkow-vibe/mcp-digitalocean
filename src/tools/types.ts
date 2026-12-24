@@ -27,7 +27,7 @@ export interface ToolDef {
 }
 
 const text = (t: string, isError = false): ToolResult => ({ content: [{ type: "text", text: t }], ...(isError ? { isError } : {}) });
-export const ok = (data: unknown): ToolResult => text(JSON.stringify(data, null, 2));
+export const ok = (data: unknown): ToolResult => text(JSON.stringify(data ?? { ok: true }, null, 2)); // an empty 2xx has no data
 export const err = (message: string): ToolResult => text(message, true);
 
 /**
@@ -35,18 +35,19 @@ export const err = (message: string): ToolResult => text(message, true);
  * identifying fields of VALIDATED arguments are logged, JSON-quoted so a value can't forge a line; never user_data,
  * rules or anything else in the body.
  */
-const AUDIT_KEYS = ["id", "droplet_id", "domain", "record_id", "bucket", "key", "region", "type", "name", "image", "snapshot_id", "size"] as const;
+const AUDIT_KEYS = ["id", "droplet_id", "domain", "record_id", "bucket", "key", "region", "type", "name", "image", "snapshot_id", "size", "size_gigabytes", "droplet_ids", "tags"] as const;
 function auditTarget(args: unknown): string {
   if (!args || typeof args !== "object") return "";
   const parts: string[] = [];
   for (const k of AUDIT_KEYS) {
     const v = (args as Record<string, unknown>)[k];
-    if (typeof v === "number" || typeof v === "string") parts.push(`${k}=${JSON.stringify(v)}`);
+    if (typeof v === "number" || typeof v === "string" || Array.isArray(v)) // the arrays are short lists of IDs or tags
+      parts.push(`${k}=${JSON.stringify(v)}`);
   }
   return parts.length > 0 ? " " + parts.join(" ") : "";
 }
 function audit(tool: string, target: string, outcome: string): void {
-  console.error(`mcp-digitalocean: audit ${new Date().toISOString()} ${tool}${target} -> ${outcome.replace(/\s+/g, " ").slice(0, 300)}`);
+  console.error(`mcp-digitalocean: audit ${new Date().toISOString()} ${tool}${target} -> ${outcome.replace(/[\s\x00-\x1f\x7f-\x9f]+/g, " ").slice(0, 300)}`);
 }
 
 function describeIssues(error: z.ZodError): string {

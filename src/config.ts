@@ -1,9 +1,11 @@
+import { BUCKET_RE, SPACES_REGION_RE, UUID_RE } from "./schemas.js";
+
 export interface Config {
   /** Tags that grant mutation rights. Every tag listed here authorises changes on its own. */
   mutationAllowedTags: string[];
   /** Names starting with one of these count as permitted too, for resources that can't be tagged from the web console. */
   mutationAllowedNamePrefixes: string[];
-  /** Resources carrying one of these tags are never changed, whatever else matches. Deny wins over allow. */
+  /** Resources carrying one of these tags are never changed, whatever else matches. Deny wins over allow. Case-insensitive. */
   protectedTags: string[];
   /** If non-empty, create_droplet only accepts these size slugs. Empty means any size. */
   allowedSizes: string[];
@@ -29,7 +31,6 @@ export interface Config {
 const TAG_RE = /^[A-Za-z0-9:_-]{1,255}$/;
 /** 3 to 63 characters, so a one-letter slip cannot match most of an account. */
 const PREFIX_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{2,62}$/;
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SIZE_RE = /^[a-z0-9][a-z0-9.-]{0,63}$/;
 const DOMAIN_RE = /^(?=.{1,253}$)(?:[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?\.)+[a-z0-9-]{2,63}$/;
 
@@ -67,8 +68,6 @@ function list(env: Env, name: string, valid: RegExp, what: string, normalise = (
   return values;
 }
 
-import { BUCKET_RE, SPACES_REGION_RE } from "./schemas.js";
-
 export function loadConfig(env: Env = process.env): Config {
   const readOnly = relaxedBool(env.DO_MCP_READ_ONLY);
   const TAG = "tag (letters, digits, ':', '_' and '-' only)";
@@ -93,7 +92,7 @@ export function loadConfig(env: Env = process.env): Config {
   if (spacesRegion !== undefined && !SPACES_REGION_RE.test(spacesRegion)) throw new Error("DO_MCP_SPACES_REGION must be a Spaces region such as nyc3 or ams3");
 
   const protectedTags = list(env, "DO_MCP_PROTECTED_TAGS", TAG_RE, TAG);
-  const both = protectedTags.find(t => mutationAllowedTags.includes(t));
+  const both = protectedTags.find(t => mutationAllowedTags.some(m => m.toLowerCase() === t.toLowerCase()));
   if (both) throw new Error(`"${both}" is in both DO_MCP_MUTATION_TAGS and DO_MCP_PROTECTED_TAGS; a tag can't be both`);
 
   const allowedSizes = list(env, "DO_MCP_ALLOWED_SIZES", SIZE_RE, "size slug");

@@ -25,7 +25,7 @@ Every read tool works on everything the token can see, including Spaces object c
 | `DO_MCP_DNS_DOMAINS` | the domain, exactly, case-insensitive | DNS records |
 | `DO_MCP_SPACES_BUCKETS` | the bucket name, exactly | Spaces buckets (in addition to prefixes) |
 
-`DO_MCP_PROTECTED_TAGS` means "never touch", and it applies even when an allow-list matches. A tag can't be both permitted and protected. Each permitted tag grants rights on its own.
+`DO_MCP_PROTECTED_TAGS` means "never touch", and it applies even when an allow-list matches. It matches case-insensitively, because DigitalOcean treats `PROD` and `prod` as one tag and a deny must fail safe. A tag can't be both permitted and protected. Each permitted tag grants rights on its own.
 
 ### 3. Creating something can't reach into anyone else's groups
 A new resource needs a permitted tag or a prefixed name, and **every** tag it carries must be permitted. In DigitalOcean, tags are selectors that firewalls and load balancers match on. A prefix never excuses a foreign tag.

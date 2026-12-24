@@ -50,7 +50,7 @@ describe("DNS: only allowlisted domains", () => {
     t = setup(router, DNS);
     assert.equal((await t.call("update_domain_record", { domain: "example.com", record_id: 1, data: "203.0.113.11", ttl: 300 })).isError, undefined);
     assert.deepEqual(muts(), ["PATCH /v2/domains/example.com/records/1"]);
-    assert.deepEqual(t.mutations()[0]!.body, { data: "203.0.113.11", ttl: 300 });
+    assert.deepEqual(t.mutations()[0]!.body, { type: "A", data: "203.0.113.11", ttl: 300 }); // the API requires type
     assert.match(text(await t.call("update_domain_record", { domain: "example.com", record_id: 1, data: "2001:db8::1" })), /an A record's data must be an IPv4 address/);
     assert.match(text(await t.call("update_domain_record", { domain: "example.com", record_id: 1 })), /at least one field/);
     assert.match(text(await t.call("update_domain_record", { domain: "example.com", record_id: 1, type: "CNAME" })), /Invalid arguments/); // type can't change

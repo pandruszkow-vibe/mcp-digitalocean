@@ -3,7 +3,8 @@ import type { Config } from "./config.js";
 
 // Pure policy helpers. Tags and name prefixes are two independent allow-lists, and a resource is "permitted" if EITHER
 // matches. Tags: exact, case-sensitive string comparison. Name prefixes: case-insensitive (ASCII), anchored at the
-// start, for things that can't be tagged from the web console. A protected tag beats both: deny wins over allow.
+// start, for things that can't be tagged from the web console. A protected tag beats both: deny wins over allow. It matches
+// case-insensitively, because DigitalOcean shows "PROD" and "prod" as one tag and a deny must not fail on capitals.
 
 type Rules = Pick<Config, "mutationAllowedTags" | "mutationAllowedNamePrefixes" | "protectedTags">;
 type Named = { tags?: readonly string[] | null; name?: unknown };
@@ -16,7 +17,7 @@ const carriesPermittedTag = (tags: Named["tags"], allowed: readonly string[]) =>
 
 /** The first protected tag a resource carries, if any. */
 export const protectedTagOf = (tags: Named["tags"], rules: Pick<Config, "protectedTags">) =>
-  Array.isArray(tags) ? tags.find(t => rules.protectedTags.includes(t)) : undefined;
+  Array.isArray(tags) ? tags.find(t => rules.protectedTags.some(p => lower(p) === lower(t))) : undefined;
 
 const permitted = (r: Rules) =>
   r.mutationAllowedNamePrefixes.length > 0

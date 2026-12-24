@@ -1,6 +1,7 @@
 import { test, describe, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { setup, text, type Router } from "./helpers.js";
 import { loadConfig } from "../src/config.js";
 
@@ -459,6 +460,6 @@ describe("the real CLI", () => {
     assert.match(stderr, /protocol error/);
     const lines = stdout.trim().split("\n");
     assert.ok(lines.every(l => JSON.parse(l).jsonrpc === "2.0"), stdout);
-    assert.equal(JSON.parse(lines.at(-1)!).result.serverInfo.version, "0.6.0");
+    assert.equal(JSON.parse(lines.at(-1)!).result.serverInfo.version, JSON.parse(readFileSync("package.json", "utf8")).version);
   });
 });

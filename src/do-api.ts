@@ -1,9 +1,10 @@
 import { ToolError } from "./errors.js";
+import { maybeDone, readText, send } from "./http.js";
 
 const ORIGIN = "https://api.digitalocean.com";
 const PREFIX = "/v2";
-const TIMEOUT_MS = 30_000;
-const MAX_RESPONSE_CHARS = 4_000_000;
+const SERVICE = "DigitalOcean API";
+const MAX_RESPONSE_BYTES = 4_000_000;
 const MAX_ERROR_CHARS = 500;
 
 /** Encode one path segment. ':' stays literal (legal in paths; needed for IPv6 and SSH fingerprints). */
@@ -60,29 +61,16 @@ export class DoApi {
   private async request<T>(method: string, apiPath: string, params?: Record<string, unknown>, body?: unknown): Promise<T> {
     const url = this.buildUrl(apiPath, params);
 
-    let response: Response;
-    try {
-      response = await fetch(url, {
-        method,
-        headers: {
-          Authorization: `Bearer ${this.token}`,
-          Accept: "application/json",
-          ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
-        },
-        body: body !== undefined ? JSON.stringify(body) : undefined,
-        redirect: "error", // never carry the bearer token anywhere else
-        signal: AbortSignal.timeout(TIMEOUT_MS),
-      });
-    } catch (e) {
-      if (e instanceof Error && (e.name === "TimeoutError" || e.name === "AbortError")) {
-        throw new ToolError(`DigitalOcean API request timed out after ${TIMEOUT_MS / 1000}s`);
-      }
-      const code = (e as { cause?: { code?: unknown } }).cause?.code;
-      throw new ToolError(`DigitalOcean API request failed (network error${typeof code === "string" ? ": " + code : ""})`);
-    }
-
-    const text = await response.text();
-    if (text.length > MAX_RESPONSE_CHARS) throw new ToolError("DigitalOcean API response too large");
+    const response = await send(SERVICE, url, {
+      method,
+      headers: {
+        Authorization: `Bearer ${this.token}`,
+        Accept: "application/json",
+        ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
+      },
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    });
+    const text = await readText(SERVICE, method, response, MAX_RESPONSE_BYTES);
 
     if (!response.ok) {
       let detail = "";
@@ -92,15 +80,16 @@ export class DoApi {
       } catch {
         /* non-JSON error body (e.g. an HTML proxy page): ignore it entirely */
       }
-      const retry = response.status === 429 ? ` (retry after ${response.headers.get("retry-after") ?? "a while"}s)` : "";
-      throw new ToolError(`DigitalOcean API error ${response.status}${retry}${detail ? ": " + detail.slice(0, MAX_ERROR_CHARS) : ""}`);
+      const retryAfter = response.headers.get("retry-after");
+      const retry = response.status === 429 ? ` (retry after ${retryAfter ? retryAfter + "s" : "a while"})` : "";
+      throw new ToolError(`DigitalOcean API error ${response.status}${retry}${detail ? ": " + detail.slice(0, MAX_ERROR_CHARS) : ""}${response.status >= 500 ? maybeDone(method) : ""}`);
     }
 
     if (response.status === 204 || text === "") return undefined as T;
     try {
       return JSON.parse(text) as T;
     } catch {
-      throw new ToolError("DigitalOcean API returned a non-JSON response");
+      throw new ToolError("DigitalOcean API returned a non-JSON response" + maybeDone(method));
     }
   }
 }

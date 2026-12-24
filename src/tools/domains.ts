@@ -23,7 +23,7 @@ const TARGET_RE = new RegExp(`^(?:@|(?:${LABEL}\\.)*${LABEL}\\.?)$`, "i");
 const ttl = z.number().int().min(30).max(86_400).describe("Seconds, 30 to 86400. Default 1800.");
 
 const fields = {
-  data: z.string().min(1).max(2048).describe("A: IPv4; AAAA: IPv6; CNAME/MX/NS/SRV: a hostname ('@' for the domain itself); TXT: the text; CAA: the value, e.g. letsencrypt.org"),
+  data: z.string().min(1).max(2048).describe("A: IPv4; AAAA: IPv6; CNAME/MX/NS/SRV: a full hostname ('@' for the domain itself; a single label is relative to the domain); TXT: the text; CAA: the value, e.g. letsencrypt.org"),
   priority: z.number().int().min(0).max(65_535).optional().describe("MX and SRV"),
   port: z.number().int().min(0).max(65_535).optional().describe("SRV"),
   weight: z.number().int().min(0).max(65_535).optional().describe("SRV"),
@@ -34,11 +34,32 @@ const fields = {
 
 type Rec = { type: string; name: string; data: string; priority?: number | null; port?: number | null; weight?: number | null; flags?: number | null; tag?: string | null };
 
+const HOSTNAME_TYPES = ["CNAME", "MX", "NS", "SRV"];
+/**
+ * DigitalOcean wants hostnames in record data to be absolute ("needs to end with a dot"), yet returns them without the
+ * dot. So add it: "ghs.example.net" becomes "ghs.example.net.", and a single label such as "www" is taken as relative
+ * to the domain. '@' stays.
+ */
+function absolute(type: string, data: string, domain: string): string {
+  const isHost = HOSTNAME_TYPES.includes(type) || (type === "CAA" && data.includes(".") && TARGET_RE.test(data));
+  if (!isHost || data === "@" || data.endsWith(".")) return data;
+  return data.includes(".") ? `${data}.` : `${data}.${domain}.`;
+}
+
+/** Names are relative to the domain. A full name would become www.example.com.example.com, or hide an apex record. */
+function assertRelativeName(name: string, domain: string): void {
+  const n = name.toLowerCase();
+  if (n === domain || n.endsWith("." + domain)) {
+    throw new ToolError(`Invalid record: name is relative to ${domain}; use "${n === domain ? "@" : name.slice(0, -domain.length - 1)}", not "${name}"`);
+  }
+}
+
 /** Per-type checks, so a malformed record fails here with a clear message rather than as a DigitalOcean 422. */
 function checkRecord(r: Rec): void {
   const bad = (m: string) => {
     throw new ToolError(`Invalid record: ${m}`);
   };
+  if (HOSTNAME_TYPES.includes(r.type) && isIP(r.data.replace(/\.$/, "")) !== 0) bad(`a ${r.type} record points to a hostname, not an IP address`);
   switch (r.type as RecordType) {
     case "A":
       if (isIP(r.data) !== 4) bad("an A record's data must be an IPv4 address");
@@ -71,8 +92,9 @@ function checkRecord(r: Rec): void {
 }
 
 /** The zone's own SOA and apex NS records are DigitalOcean's and keep the domain online. */
-function assertNotZoneCore(r: { type: string; name: string }, desc: string): void {
-  if (r.type === "SOA" || (r.type === "NS" && r.name === "@")) {
+function assertNotZoneCore(r: { type: string; name: string }, domain: string, desc: string): void {
+  const apex = ["", "@", domain].includes(String(r.name ?? "").toLowerCase().replace(/\.$/, ""));
+  if (r.type === "SOA" || (r.type === "NS" && apex)) {
     throw rejected(`${desc} is the domain's own ${r.type} record; changing it can take the whole domain offline`);
   }
 }
@@ -125,9 +147,10 @@ export const tools = [
     async run(a, ctx) {
       const domain = assertDnsDomain(ctx, a.domain);
       const { domain: _d, ...rec } = a;
-      assertNotZoneCore(rec, `the new ${rec.type} record`);
+      assertRelativeName(rec.name, domain);
+      assertNotZoneCore(rec, domain, `the new ${rec.type} record`);
       checkRecord(rec);
-      return ctx.api.post(path`/domains/${domain}/records`, rec);
+      return ctx.api.post(path`/domains/${domain}/records`, { ...rec, data: absolute(rec.type, rec.data, domain) });
     },
   }),
 
@@ -140,12 +163,14 @@ export const tools = [
     async run(a, ctx) {
       const domain = assertDnsDomain(ctx, a.domain);
       const current = await getRecord(ctx, domain, a.record_id);
-      assertNotZoneCore(current, `Record ${a.record_id}`);
+      assertNotZoneCore(current, domain, `Record ${a.record_id}`);
       const { domain: _d, record_id, ...change } = a;
+      if (change.name !== undefined) assertRelativeName(change.name, domain);
       const merged = { ...current, ...change };
-      assertNotZoneCore(merged, `Record ${record_id} after this change`);
+      assertNotZoneCore(merged, domain, `Record ${record_id} after this change`);
       checkRecord(merged);
-      return ctx.api.patch(path`/domains/${domain}/records/${record_id}`, change);
+      if (change.data !== undefined) change.data = absolute(current.type, change.data, domain);
+      return ctx.api.patch(path`/domains/${domain}/records/${record_id}`, { type: current.type, ...change }); // the API requires type
     },
   }),
 
@@ -155,7 +180,7 @@ export const tools = [
     schema: z.strictObject({ domain: s.hostname.describe("Domain name"), record_id: s.intId("DNS record ID") }),
     async run(a, ctx) {
       const domain = assertDnsDomain(ctx, a.domain);
-      assertNotZoneCore(await getRecord(ctx, domain, a.record_id), `Record ${a.record_id}`);
+      assertNotZoneCore(await getRecord(ctx, domain, a.record_id), domain, `Record ${a.record_id}`);
       await ctx.api.delete(path`/domains/${domain}/records/${a.record_id}`);
       return { deleted: true, domain, record_id: a.record_id };
     },

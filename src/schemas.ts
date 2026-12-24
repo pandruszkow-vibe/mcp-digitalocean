@@ -12,7 +12,11 @@ export const uuid = (what: string) => z.string().regex(UUID_RE, "must be a UUID"
 
 export const regionSlug = z.string().regex(/^[a-z0-9]{2,10}$/, "must be a region slug such as nyc3").describe("Region slug, e.g. nyc3");
 export const sizeSlug = z.string().regex(/^[a-z0-9][a-z0-9.-]{0,63}$/, "must be a size slug").describe("Size slug, e.g. s-1vcpu-1gb");
-export const imageSlug = z.string().regex(/^[a-z0-9][a-z0-9.-]{0,63}$/, "must be an image slug").describe("Public image slug, e.g. ubuntu-24-04-x64");
+/**
+ * Must start with a letter. "12345678" (or "12345678-x", to a lenient parser) names a private image by ID, and as a
+ * string it would skip the permission check that numeric IDs get.
+ */
+export const imageSlug = z.string().regex(/^[a-z][a-z0-9.-]{0,63}$/, "must be an image slug; give an image or snapshot ID as a number").describe("Public image slug, e.g. ubuntu-24-04-x64");
 
 /** Snapshot names: free text in DigitalOcean, kept to letters, digits, space, '.', '_' and '-' here. */
 export const snapshotName = z

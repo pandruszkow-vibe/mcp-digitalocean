@@ -46,7 +46,7 @@ export const tools = [
       backups: z.boolean().optional(),
       ipv6: z.boolean().optional(),
       monitoring: z.boolean().optional(),
-      user_data: z.string().max(65_536).optional().describe("Cloud-init user data (rejected only if the operator set DO_MCP_ALLOW_USER_DATA=false)"),
+      user_data: z.string().refine(u => Buffer.byteLength(u) <= 65_536, "at most 64 KiB").optional().describe("Cloud-init user data (rejected only if the operator set DO_MCP_ALLOW_USER_DATA=false)"),
     }),
     async run(a, ctx) {
       assertCreateAllowed(a, ctx.config);

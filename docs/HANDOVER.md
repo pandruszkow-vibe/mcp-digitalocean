@@ -1,11 +1,11 @@
 # Handover notes
 
-State as of 2026-12-20, version 0.6.0. The design and the reasons behind it are in `docs/adr/0001-agent-access-model.md`; this file covers how to pick the work up.
+State as of 2026-12-24, version 0.6.1. The design and the reasons behind it are in `docs/adr/0001-agent-access-model.md`; this file covers how to pick the work up.
 
 ## Where things are
-- **Code.** The repository lives at `pandruszkow-vibe/mcp-digitalocean` (moved from `pandruszkow/mcp-digitalocean`, which redirects for now). Everything is merged into `main` (PR #2). The work branch `claude/stoic-lovelace-l552j2` is only needed for the follow-up doc commit, and can be deleted once that's merged.
+- **Code.** The repository lives at `pandruszkow-vibe/mcp-digitalocean` (moved from `pandruszkow/mcp-digitalocean`, which redirects for now). 0.6.0 is merged into `main` (PR #2). The 0.6.1 fixes and the docs for the move are on the branch `claude/stoic-lovelace-l552j2`, which can be deleted once that's merged.
 - **Tools.** 59 in total: 28 read, 31 write. Read-only mode lists only the 28.
-- **Tests.** 201 offline tests pass (`npm test`), and the typecheck is clean (`npm run check`). They cover every security rule, the real CLI over stdio, and a check of the Spaces signer against AWS's published Signature V4 example.
+- **Tests.** 216 offline tests pass (`npm test`), and the typecheck is clean (`npm run check`). They cover every security rule, the real CLI over stdio, and a check of the Spaces signer against AWS's published Signature V4 example.
 - **Dependencies.** `@modelcontextprotocol/sdk`, `zod`, `aws4fetch` (only its signer is used), plus dev tools. `npm audit` is clean.
 - **Running it.** Claude Desktop runs it with `"command": "npm", "args": ["exec", "-y", "--", "git+https://github.com/pandruszkow-vibe/mcp-digitalocean.git"]`. That tracks `main`. Desktop configs that still use the old `pandruszkow/` URL work through GitHub's redirect, but should be switched: the redirect stops if a new repository is ever created under the old name.
 
@@ -14,7 +14,7 @@ State as of 2026-12-20, version 0.6.0. The design and the reasons behind it are 
 - `src/policy.ts` holds the rules as pure functions.
 - `src/guards.ts` applies them to real resources.
 - `src/tools/types.ts` is the single entry point for every tool call: validation, read-only switch and audit line.
-- `src/do-api.ts` and `src/spaces.ts` are the two HTTP clients.
+- `src/do-api.ts` and `src/spaces.ts` are the two API clients; `src/http.ts` is the HTTP handling they share.
 
 To add a tool:
 1. Put it in the matching `src/tools/*.ts` with `defineTool`. Use `listTool` or `getTool` for plain reads, and mark reads `readOnly: true`.
@@ -33,6 +33,14 @@ To add a tool:
 - **Token scopes.** The README's list comes from DigitalOcean's OpenAPI spec and hasn't been minimised by experiment. Missing scopes show up as a DigitalOcean 403 *after* the gate has allowed the call.
 - **Spaces uses its own key**, not the API token. Without `DO_MCP_SPACES_KEY` and `DO_MCP_SPACES_SECRET`, the Spaces tools refuse.
 - **The live harness's full mode creates billable resources** and can only delete them with delete scopes. `npm run live:manifest` lists what's left.
+
+## Fixed in 0.6.1
+Each has a test in `test/regressions.test.ts` that fails on 0.6.0.
+- **Security:** an image ID given as a string (`"12345678"`) skipped the image permission check in `create_droplet` and `rebuild_droplet`.
+- **Security:** protected tags matched case-sensitively, so `Do-Not-Delete` didn't protect against changes when `do-not-delete` was configured. A malformed firewall response could read as "applies to nothing".
+- **DNS:** updates left out `type`, which the API spec requires. Hostnames were sent without the final dot. A full name (`www.example.com` in `example.com`) was accepted.
+- **HTTP:** a timeout while reading a response showed as "Internal error". Failed writes now say when they may have happened. Size limits apply while reading.
+- **Smaller:** empty 2xx responses gave an invalid result, folder markers in Spaces couldn't be deleted, and firewall ports weren't range-checked. The audit log now names the Droplets and tags of firewall changes.
 
 ## Decided since the first handover
 - **Merged** into `main` (PR #2), and the repository moved to `pandruszkow-vibe/mcp-digitalocean`.

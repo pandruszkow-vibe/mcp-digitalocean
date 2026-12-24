@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import "./stdout-guard.js"; // must stay first: keeps stdout for JSON-RPC only
+import { createRequire } from "node:module";
 import { parseArgs } from "node:util";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
@@ -7,6 +8,8 @@ import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprot
 import { loadConfig, parseToken } from "./config.js";
 import { DoApi } from "./do-api.js";
 import { dispatch, toolsFor } from "./tools/index.js";
+
+const { version } = createRequire(import.meta.url)("../package.json") as { version: string };
 
 const USAGE = `Usage: mcp-digitalocean [--read-only]
 
@@ -45,7 +48,7 @@ if (config.readOnly) {
 const ctx = { api: new DoApi(token), config, readOnly: config.readOnly };
 
 const server = new Server(
-  { name: "mcp-digitalocean", version: "0.6.0" },
+  { name: "mcp-digitalocean", version },
   { capabilities: { tools: {} } }
 );
 
